@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulación Bión Simplex</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Faker/3.1.0/faker.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1"></script>
+</head>
+<body>
+    <div class="app-container">
+        <div class="main-area">
+            <aside class="sidebar" id="left-sidebar">
+                <div class="sidebar-content">
+                <h1 class="title">Bión Simplex</h1>
+                <p class="subtitle">Ecosistema Artificial</p>
+            
+            <!-- Configuración del Entorno y Genética -->
+            <div class="settings-panel">
+                <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase;">Entorno y Genética</h3>
+                <p style="font-size:0.7rem; color:var(--text-secondary); margin-bottom: 5px;">Poblar a mano: Click en el mapa</p>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-pop">Población Inicial</label>
+                        <input type="number" id="input-pop" class="styled-input" value="10" min="1" max="1000">
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-glucose-amt">Glucosa Inicial</label>
+                        <span id="glu-amt-val" class="control-val">15</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-glucose-amt" min="5" max="100" step="5" value="15">
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-individual-mode">Rasgos Únicos (Azar)</label>
+                        <label class="switch">
+                            <input type="checkbox" id="input-individual-mode">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-mutation">Tasa de Mutación</label>
+                        <span id="mutation-val" class="control-val">10%</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-mutation" min="0" max="100" step="1" value="10">
+                    </div>
+                </div>
+
+                <div class="setting-card" id="container-creature-speed">
+                    <div class="setting-card-header">
+                        <label for="input-creature-speed" id="label-creature-speed">Rango de movimiento</label>
+                        <span id="c-speed-val" class="control-val">0.5</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-creature-speed" min="0.1" max="5.0" step="0.1" value="0.5">
+                    </div>
+                </div>
+
+                <button id="btn-regen-glucose" class="btn secondary" style="width: 100%;">Alternar Semilla de Glucosa</button>
+            </div>
+
+            <!-- Panel de Simulador y Vista -->
+            <div class="settings-panel">
+                <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase;">Simulador y Vista</h3>
+                
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-speed">Vel. Simulación</label>
+                        <span id="speed-val" class="control-val">1.0x</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-speed" min="0.1" max="10" step="0.1" value="1.0">
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-bacteria-size">Tamaño Visual</label>
+                        <span id="bacteria-size-val" class="control-val">1.0</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-bacteria-size" min="0.3" max="3.0" step="0.1" value="1.0">
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-clan-color">Color por Clan</label>
+                        <label class="switch">
+                            <input type="checkbox" id="input-clan-color">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button id="btn-start" class="btn primary">Iniciar</button>
+                <button id="btn-stop" class="btn warning">Detener</button>
+                <button id="btn-reset" class="btn danger">Reiniciar</button>
+                <button id="btn-drop-glucose" class="btn success" style="margin-top: 10px; background-color: #10b981;">Lluvia de Glucosa</button>
+                <button id="btn-dashboard" class="btn primary" style="margin-top: 10px; background-color: #8b5cf6;">Ver Estadísticas</button>
+            </div>
+
+            <div class="info-panel">
+                <h3>Características (10 Sistemas)</h3>
+                <ul>
+                    <li>Boca (absorción)</li>
+                    <li>Bolsa Digestiva (rompe glucosa)</li>
+                    <li>Cámara de Energía (crea ATP)</li>
+                    <li>Tubos de Distribución</li>
+                    <li>Músculo Contráctil (movimiento)</li>
+                    <li>Sensor Químico (detecta gradiente)</li>
+                    <li>Centro de Decisión (rumbo)</li>
+                    <li>Pared Corporal (salud/muerte)</li>
+                    <li>Bolsa de Reserva</li>
+                    <li>Sistema Reproductivo</li>
+                </ul>
+            </div>
+            </div>
+            <button id="btn-toggle-left" class="sidebar-toggle left-sidebar-toggle" title="Ocultar/Mostrar panel">❮</button>
+        </aside>
+
+        <main class="canvas-container">
+            <canvas id="simulation-canvas"></canvas>
+        </main>
+
+        <aside class="sidebar right-sidebar" id="family-sidebar">
+            <button id="btn-toggle-right" class="sidebar-toggle right-sidebar-toggle" title="Ocultar/Mostrar panel">❯</button>
+            <div class="sidebar-content">
+                <h2 class="title" style="font-size: 1.5rem; margin-bottom: 0;">Familias</h2>
+                <p class="subtitle" style="font-size: 0.75rem;">Población actual</p>
+                <div id="family-list-container" style="display: flex; flex-direction: column; gap: 8px; margin-top: 1rem;">
+                    <!-- Llenado dinámicamente -->
+                </div>
+            </div>
+        </aside>
+
+        <aside class="sidebar right-sidebar" id="inspector-panel" style="display: none; position: absolute; right: 0; height: 100%; z-index: 100;">
+            <div class="sidebar-content">
+                <h2 class="title" style="font-size: 1.2rem; margin-bottom: 0;" id="insp-name">Nombre</h2>
+                <p class="subtitle" style="font-size: 0.75rem;">Inspector Genético</p>
+                
+                <div class="info-panel" style="margin-top: 1rem;">
+                    <ul style="gap: 0.8rem;">
+                        <li><span class="stat-label">Generación:</span> <br><span class="stat-value" id="insp-gen">-</span></li>
+                        <li><span class="stat-label">Edad (Ticks):</span> <br><span class="stat-value" id="insp-age">-</span></li>
+                        <li><span class="stat-label">Nacimiento (Época):</span> <br><span class="stat-value" id="insp-born">-</span></li>
+                        <li><span class="stat-label">Muerte (Época):</span> <br><span class="stat-value" id="insp-died">-</span></li>
+                        <li><span class="stat-label">Reserva Glucosa:</span> <br><span class="stat-value" id="insp-glu">-</span></li>
+                        <li><span class="stat-label">Salud (Pared):</span> <br><span class="stat-value" id="insp-health">-</span></li>
+                        <li><span class="stat-label">Descendencia:</span> <br><span class="stat-value" id="insp-children">-</span></li>
+                        <li><span class="stat-label">Recursos (Nivel 0-10):</span> <br><span class="stat-value" id="insp-birth">-</span></li>
+                    </ul>
+                </div>
+                <button id="btn-mark-inspector" class="btn warning" style="margin-top: auto; margin-bottom: 0.5rem;">Marcar Individuo</button>
+                <button id="btn-close-inspector" class="btn secondary">Cerrar Inspector</button>
+            </div>
+        </aside>
+    </div>
+
+        <footer class="status-bar">
+            <div class="stat-box">
+                <span class="stat-label">Población Total:</span>
+                <span class="stat-value" id="stat-population">0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-box">
+                <span class="stat-label">Generaciones:</span>
+                <span class="stat-value" id="stat-generation">0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-box">
+                <span class="stat-label">Glucosa Disponible:</span>
+                <span class="stat-value" id="stat-glucose">0 / 0</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-box">
+                <span class="stat-label">Época Global:</span>
+                <span class="stat-value" id="stat-epoch">0</span>
+            </div>
+            <div class="stat-divider" id="extinct-div" style="display:none;"></div>
+            <div class="stat-box" id="extinct-box" style="display:none;">
+                <span class="stat-label" style="color:var(--btn-danger);">Extinción en:</span>
+                <span class="stat-value" id="stat-extinction" style="color:var(--btn-danger);">0</span>
+            </div>
+        </footer>
+    </div>
+
+    <!-- Dashboard Modal -->
+    <div id="dashboard-modal" class="dashboard-modal" style="display: none;">
+        <div class="dashboard-content">
+            <div class="dashboard-header">
+                <h2>Estadísticas / Dashboard</h2>
+                <button id="btn-close-dashboard" class="btn danger">Cerrar</button>
+            </div>
+            
+            <div class="dashboard-tabs">
+                <button class="tab-btn active" data-tab="timeline">Línea Temp.</button>
+                <button class="tab-btn" data-tab="generations">Generaciones</button>
+                <button class="tab-btn" data-tab="scatter">Relaciones</button>
+                <button class="tab-btn" data-tab="mutations">Mutaciones</button>
+                <button class="tab-btn" data-tab="success">Éxito Vital</button>
+                <button class="tab-btn" data-tab="records">Récords</button>
+            </div>
+
+            <div class="tab-content active" id="tab-timeline">
+                <div class="chart-container">
+                    <canvas id="chart-timeline"></canvas>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-generations">
+                <div class="chart-container">
+                    <canvas id="chart-generations"></canvas>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-scatter">
+                <div class="filter-controls" style="display:flex; justify-content:center; gap: 1rem; margin-bottom: 1rem; font-size: 0.9rem;">
+                    <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="scatter-type" value="birthZone" checked> Recursos</label>
+                    <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="scatter-type" value="speed"> Rango de Mov.</label>
+                </div>
+                <div class="chart-container" style="height: 400px; position: relative;">
+                    <canvas id="chart-scatter"></canvas>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-mutations">
+                <div class="filter-controls" style="display:flex; justify-content:center; gap: 2rem; margin-bottom: 1rem; font-size: 0.9rem;">
+                    <div style="display: flex; gap: 1rem; padding: 0.5rem; background: rgba(0,0,0,0.2); border-radius: 8px;">
+                        <span style="color: var(--text-primary); font-weight: bold;">Métrica:</span>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="mutation-type" value="maxAge" checked> Esperanza de Vida</label>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="mutation-type" value="speed"> Rango de Mov.</label>
+                    </div>
+                    <div style="display: flex; gap: 1rem; padding: 0.5rem; background: rgba(0,0,0,0.2); border-radius: 8px;">
+                        <span style="color: var(--text-primary); font-weight: bold;">Eje X:</span>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="mutation-axis" value="epoch" checked> Por Época</label>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="mutation-axis" value="generation"> Por Generación</label>
+                    </div>
+                </div>
+                <div class="chart-container" style="height: 400px; position: relative;">
+                    <canvas id="chart-mutations"></canvas>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-records">
+                <div class="records-grid" id="records-container">
+                    <!-- Records will be injected here -->
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-success">
+                <div class="filter-controls" style="display:flex; justify-content:center; gap: 2rem; margin-bottom: 1rem; font-size: 0.9rem;">
+                    <div style="display: flex; gap: 1rem; padding: 0.5rem; background: rgba(0,0,0,0.2); border-radius: 8px;">
+                        <span style="color: var(--text-primary); font-weight: bold;">Eje X a Evaluar:</span>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="success-type" value="speed" checked> Dispersión</label>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="success-type" value="birthZone"> Recursos</label>
+                        <label style="color:var(--text-secondary); cursor: pointer;"><input type="radio" name="success-type" value="maxAge"> Longevidad</label>
+                    </div>
+                </div>
+                <div class="chart-container" style="height: 400px; position: relative;">
+                    <canvas id="chart-success"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Individual Card Modal -->
+    <div id="individual-card-modal" class="dashboard-modal" style="display: none; z-index: 2000;">
+        <div class="dashboard-content" style="width: 400px; height: auto; max-width: 90%;">
+            <div class="dashboard-header" style="margin-bottom: 1rem;">
+                <h2 id="icard-title" style="color: var(--accent-color);">Nombre</h2>
+                <button id="btn-close-icard" class="btn danger">Cerrar</button>
+            </div>
+            <div class="info-panel" style="background: rgba(0,0,0,0.5);">
+                <ul style="gap: 0.5rem; font-size: 1rem;" id="icard-list">
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+    <script src="dashboard.js"></script>
+</body>
+</html>

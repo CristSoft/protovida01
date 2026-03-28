@@ -1,0 +1,17 @@
+quiero que agregues variabilidad genética a las 10 características o sistemas mencionados en @beautifulMention 
+
+Hay algunos que ya están implementados, como el sensor químico y el músculo contractil que manejan el "olfato" y el rango de movimiento respectivamente.
+La idea es que cada cambio tenga efectos reales en el comportamiento.
+Boca: el tamaño define cuánta glucosa puede comer de una vez.
+Bolsa digestiva: lo que cambia es la capacidad de procesamiento. si entran 2 unidades de glucosa pero puede romper una a la vez, la otra partícula pasa por el sistema sin romperse, provocando un punto de daño al pasar por el sistema y soltando esa glucosa como  desecho.
+Cámara de energía: lo que varía acá es la capacidad de producir más o menos atp por cada glucosa procesada.
+
+Tubos de Distribución: la cantidad de tubos de distribución hará que el organismo tenga músculos contráctiles que funcionen mejor, lo que le da capacidad de moverse más (rango de movimiento extra)
+Músculo Contráctil (rango de movimiento): este gen ya está siendo modificado con el valor de rango de movimiento. tendrá un valor genéticamente único para cada individuo pero será afectado por la salud del sistema de distribución.
+Sensor Químico (detecta gradiente): Este también está siendo usado como valor de "Olfato". su variabilidad hará que tenga más o menos capacidad para olfatear glucosa. aumentará el gradiente de detección.
+Centro de Decisión (rumbo): este gen determinará la capacidad del organismo para tomar decisiones. a mayor valor, mayor capacidad de tomar decisiones. a menor valor, menor capacidad de tomar decisiones. por ejemplo, a menor valor, el organismo tendrá más dificultad para detectar el gradiente de glucosa y por lo tanto tendrá más dificultad para tomar decisiones. es decir, el sensor químico detecta glucosa debilmente. si el centro de desición es bajo, no sabrá dirigirse hacia la glucosa.
+Pared Corporal (salud/muerte): determina la esperanza de vida. ya está contemplado como un valor variable en el sistema actual.
+Bolsa de Reserva: determina la capacidad de almacenar glucosa. a mayor valor, mayor capacidad de almacenar glucosa. a menor valor, menor capacidad de almacenar glucosa. actualmente no está implementado de manera uniforme en los organismos actuales. se debe pasar a un sistema variable.
+Sistema Reproductivo: esta variable manejará la facilidad con la que los organismos se dividen. actualmente lo hacen al tener cierta cantidad de glucosa almacenada en la bolsa de reserva. este valor hará que necesite de más o menos glucosa para dividirse. a mayor valor, más glucosa necesita para dividirse. a menor valor, menos glucosa necesita para dividirse. medido en porcentaje respecto de la bolsa de resrva. 10% quiere decir que con que la bolsa tenga 10% de capacidad ocupada con glucosa, ya es suficiente para dividirse.
+
+HAz un panel desplegable especial para ajustar estos valores de forma global con su switch para cambiar entre "Manual (Global)", y "Aleatorios (Individuales)".
