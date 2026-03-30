@@ -646,6 +646,15 @@ input:checked + .slider.round:before {
     font-size: 0.75rem;
     color: var(--text-secondary);
     min-width: 100px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    opacity: 0.4;
+}
+
+.family-chip.active {
+    opacity: 1;
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.08);
 }
 
 .family-chip strong {
@@ -656,4 +665,463 @@ input:checked + .slider.round:before {
 .family-chip span {
     font-family: var(--font-mono);
     font-size: 0.7rem;
+}
+
+/* === GENE PANEL === */
+.gene-panel {
+    transition: all 0.3s ease;
+}
+
+.gene-panel-header {
+    cursor: pointer;
+    user-select: none;
+    padding: 0.2rem 0;
+}
+
+.gene-panel-header:hover h3 {
+    color: var(--text-primary) !important;
+}
+
+.gene-slider-card {
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
+    padding: 0.5rem 0.6rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.gene-slider-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.65rem;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.gene-slider-val {
+    font-family: var(--font-mono);
+    color: var(--accent-color);
+    font-size: 0.65rem;
+    font-weight: 600;
+}
+
+.gene-slider-card input[type=range] {
+    height: 3px;
+}
+
+.gene-slider-card input[type=range]::-webkit-slider-thumb {
+    height: 10px;
+    width: 10px;
+    margin-top: -4px;
+}
+
+/* === GENE BAR (Inspector) === */
+.gene-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+}
+
+.gene-bar-label {
+    font-size: 0.55rem;
+    color: var(--text-secondary);
+    min-width: 90px;
+    flex-shrink: 0;
+    line-height: 1.1;
+}
+
+.gene-bar-track {
+    flex: 1;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 3px;
+    overflow: hidden;
+    min-width: 40px;
+}
+
+.gene-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #10b981, #34d399);
+    border-radius: 3px;
+    transition: width 0.3s ease;
+    min-width: 2px;
+}
+
+.gene-bar-val {
+    font-family: var(--font-mono);
+    font-size: 0.55rem;
+    color: var(--accent-color);
+    min-width: 35px;
+    text-align: right;
+    flex-shrink: 0;
+}
+
+/* === CHART OVERLAY CONTROLS === */
+.chart-container {
+    position: relative;
+}
+
+.chart-overlay-controls {
+    position: absolute;
+    top: 10px;
+    right: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    z-index: 1000;
+}
+
+.chart-container:hover .chart-overlay-controls {
+    opacity: 1;
+}
+
+.blender-ctrl {
+    width: 30px;
+    height: 30px;
+    background: rgba(30, 41, 59, 0.6);
+    backdrop-filter: blur(4px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 6px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    user-select: none;
+    font-size: 1.1rem;
+    transition: all 0.2s;
+}
+
+.blender-ctrl:hover {
+    background: rgba(30, 41, 59, 0.9);
+    color: var(--text-primary);
+    transform: scale(1.05);
+}
+
+.blender-ctrl:active {
+    transform: scale(0.95);
+    background: var(--accent-color);
+}
+
+.blender-ctrl.ctrl-zoom-x {
+    cursor: ew-resize;
+}
+
+.blender-ctrl.ctrl-zoom-y {
+    cursor: ns-resize;
+}
+
+.blender-ctrl.ctrl-pan {
+    cursor: move;
+}
+
+/* === FAMILY SIDEBAR CARDS === */
+.family-sidebar-card {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: opacity 0.4s ease, filter 0.4s ease, transform 0.2s ease;
+}
+
+.family-sidebar-card:hover {
+    border-color: rgba(255, 255, 255, 0.12);
+    transform: translateX(-2px);
+}
+
+.family-sidebar-card.extinct {
+    opacity: 0.35;
+    filter: grayscale(60%) brightness(0.7);
+}
+
+.family-sidebar-card.extinct:hover {
+    opacity: 0.55;
+    filter: grayscale(30%) brightness(0.85);
+}
+
+.family-sidebar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 10px;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.2s ease;
+}
+
+.family-sidebar-header:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.family-sidebar-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.family-sidebar-name {
+    font-weight: 600;
+    font-size: 0.8rem;
+}
+
+.family-sidebar-extinct-tag {
+    font-size: 0.55rem;
+    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+}
+
+.family-sidebar-count {
+    color: #e2e8f0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.family-sidebar-genes {
+    padding: 6px 10px 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(0, 0, 0, 0.2);
+}
+
+.family-sidebar-genes-title {
+    font-size: 0.6rem;
+    color: var(--accent-color);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+/* === MUTATION CONTROLS === */
+.mutation-controls {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1.5rem;
+    margin-bottom: 1rem;
+    font-size: 0.9rem;
+    flex-wrap: wrap;
+}
+
+/* Gene Selector Dropdown */
+.gene-selector-wrapper {
+    position: relative;
+    z-index: 100;
+}
+
+.gene-selector-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 1rem;
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    color: var(--text-primary);
+    cursor: pointer;
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    font-weight: 600;
+    transition: all 0.25s ease;
+    min-width: 280px;
+    backdrop-filter: blur(8px);
+}
+
+.gene-selector-btn:hover {
+    border-color: var(--accent-color);
+    box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);
+    background: rgba(15, 23, 42, 0.95);
+}
+
+.gene-selector-btn.open {
+    border-color: var(--accent-color);
+    box-shadow: 0 0 20px rgba(16, 185, 129, 0.2);
+    border-radius: 10px 10px 0 0;
+}
+
+.gene-selector-icon {
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+.gene-selector-label {
+    flex: 1;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gene-selector-arrow {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.gene-selector-btn.open .gene-selector-arrow {
+    transform: rotate(180deg);
+}
+
+.gene-selector-dropdown {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: rgba(15, 23, 42, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-top: none;
+    border-radius: 0 0 10px 10px;
+    overflow: hidden;
+    max-height: 0;
+    opacity: 0;
+    transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+}
+
+.gene-selector-dropdown.open {
+    max-height: 400px;
+    opacity: 1;
+    pointer-events: all;
+    border-color: var(--accent-color);
+}
+
+.gene-option {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.8rem;
+    cursor: pointer;
+    transition: background 0.15s ease;
+    position: relative;
+}
+
+.gene-option:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.gene-option.selected {
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.gene-opt-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+}
+
+.gene-option.selected .gene-opt-num {
+    background: var(--accent-color);
+    border-color: var(--accent-color);
+    color: #fff;
+    box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.gene-option:hover .gene-opt-num {
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.gene-opt-name {
+    flex: 1;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-weight: 400;
+    transition: color 0.15s ease;
+}
+
+.gene-option.selected .gene-opt-name {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.gene-option:hover .gene-opt-name {
+    color: var(--text-primary);
+}
+
+.gene-opt-check {
+    font-size: 0.85rem;
+    color: var(--accent-color);
+    opacity: 0;
+    transform: scale(0.5);
+    transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.gene-option.selected .gene-opt-check {
+    opacity: 1;
+    transform: scale(1);
+}
+
+/* Segmented Control */
+.segment-control {
+    display: flex;
+    position: relative;
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 3px;
+    backdrop-filter: blur(8px);
+}
+
+.segment-btn {
+    position: relative;
+    z-index: 2;
+    padding: 0.45rem 1rem;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.25s ease;
+    white-space: nowrap;
+    border-radius: 7px;
+}
+
+.segment-btn:hover {
+    color: var(--text-primary);
+}
+
+.segment-btn.active {
+    color: #fff;
+}
+
+.segment-highlight {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    height: calc(100% - 6px);
+    width: calc(50% - 3px);
+    background: var(--accent-color);
+    border-radius: 7px;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 1;
+    box-shadow: 0 2px 8px var(--accent-glow);
+}
+
+.segment-highlight.right {
+    transform: translateX(100%);
 }

@@ -14,19 +14,51 @@
 const CONFIG = {
     GRID_W: 100,  // Grid lógico
     GRID_H: 100,
-    MAX_AGE: 1500, // Vida límite natural
-    CAPACIDAD_PROCESO: 0.2, // Max glucosa rota por tick
-    FACTOR_ENERGIA: 2.5,  // ATP por unidad de glucosa
+    // === 10 GENES (valores globales / manual) ===
+    // 1. Boca: cuánta glucosa absorbe por tick
+    MOUTH_SIZE: 0.5,
+    // 2. Bolsa Digestiva: capacidad de procesamiento por tick
+    DIGEST_CAPACITY: 0.2,
+    // 3. Cámara de Energía: ATP producido por unidad de glucosa
+    ENERGY_FACTOR: 2.5,
+    // 4. Tubos de Distribución: multiplicador de eficiencia muscular (1.0 = normal)
+    DISTRIBUTION_TUBES: 1.0,
+    // 5. Músculo Contráctil: rango de movimiento base
     CREATURE_SPEED: 0.5,
+    // 6. Sensor Químico: rango de detección de glucosa (1-10)
+    SENSOR_RANGE: 5,
+    // 7. Centro de Decisión: capacidad de interpretar señales (0.1-1.0)
+    DECISION_CAPACITY: 0.7,
+    // 8. Pared Corporal: esperanza de vida máxima
+    MAX_AGE: 1500,
+    // 9. Bolsa de Reserva: capacidad máxima de almacenar glucosa
+    RESERVE_CAPACITY: 50,
+    // 10. Sistema Reproductivo: % de la bolsa de reserva necesario para dividirse
+    REPRO_THRESHOLD: 60,
+    // === FIN GENES ===
     COSTO_MOVIMIENTO: 0.1,
     GASTO_BASAL: 0.05,
-    UMBRAL_REPRODUCCION: 30, // Glucosa de reserva
     COSTO_DIVISION: 20, // Energía para división
     START_POPULATION: 10, // Iniciales
     GLUCOSE_BLOBS: 15,
     INDIVIDUAL_MODE: false,
     MUTATION_RATE: 10, // % de probabilidad de mutación
-    BACTERIA_SIZE: 1.0 // Tamaño visual
+    BACTERIA_SIZE: 1.0, // Tamaño visual
+    MAX_EFFECTIVE_SPEED: 2.5 // Techo de velocidad: límite físico del medio (viscosidad)
+};
+
+// Definición de los 10 genes con rangos min/max para generación aleatoria y UI
+const GENE_DEFS = {
+    mouthSize:         { key: 'MOUTH_SIZE',         label: 'Boca (absorción)',              min: 0.1,  max: 2.0,  step: 0.1, unit: '' },
+    digestCapacity:    { key: 'DIGEST_CAPACITY',    label: 'Bolsa Digestiva (proceso/tick)', min: 0.05, max: 1.0,  step: 0.05, unit: '' },
+    energyFactor:      { key: 'ENERGY_FACTOR',      label: 'Cámara de Energía (ATP/glu)',    min: 0.5,  max: 5.0,  step: 0.1, unit: '' },
+    distributionTubes: { key: 'DISTRIBUTION_TUBES', label: 'Tubos de Distribución',          min: 0.3,  max: 2.0,  step: 0.1, unit: 'x' },
+    creatureSpeed:     { key: 'CREATURE_SPEED',     label: 'Músculo Contráctil (mov.)',      min: 0.1,  max: 3.0,  step: 0.1, unit: '' },
+    sensorRange:       { key: 'SENSOR_RANGE',       label: 'Sensor Químico (olfato)',        min: 1,    max: 10,   step: 1, unit: '' },
+    decisionCapacity:  { key: 'DECISION_CAPACITY',  label: 'Centro de Decisión (rumbo)',     min: 0.1,  max: 1.0,  step: 0.05, unit: '' },
+    maxAge:            { key: 'MAX_AGE',            label: 'Pared Corporal (vida)',          min: 500,  max: 3000, step: 50, unit: '' },
+    reserveCapacity:   { key: 'RESERVE_CAPACITY',   label: 'Bolsa de Reserva (cap.)',        min: 10,   max: 150,  step: 5, unit: '' },
+    reproThreshold:    { key: 'REPRO_THRESHOLD',    label: 'Sistema Reproductivo (%)',       min: 10,   max: 100,  step: 5, unit: '%' }
 };
 
 const MARKER_COLORS = ['#ef4444', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
@@ -206,15 +238,29 @@ class BionSimplex {
         this.y = y;
         this.age = 0;
         
-        // Herencia genética con mutación
+        // === 10 GENES: Herencia genética con mutación ===
         if (parentGenes) {
-            this.maxAgeParams = this.inheritTrait(parentGenes.maxAge);
-            this.creatureSpeedParams = Math.max(0.05, this.inheritTrait(parentGenes.speed));
+            this.genes = {};
+            for (const geneKey in GENE_DEFS) {
+                const def = GENE_DEFS[geneKey];
+                let val = this.inheritTrait(parentGenes[geneKey]);
+                // Clamp dentro de los rangos permitidos
+                val = Math.max(def.min, Math.min(def.max, val));
+                this.genes[geneKey] = val;
+            }
         } else {
-            // Fundadores: valores aleatorios
-            this.maxAgeParams = CONFIG.MAX_AGE + (Math.random()*800 - 400);
-            this.creatureSpeedParams = CONFIG.CREATURE_SPEED * (0.2 + Math.random() * 2.5);
+            // Fundadores: valores aleatorios dentro de rangos
+            this.genes = {};
+            for (const geneKey in GENE_DEFS) {
+                const def = GENE_DEFS[geneKey];
+                const range = def.max - def.min;
+                this.genes[geneKey] = def.min + Math.random() * range;
+            }
         }
+        // Alias de compatibilidad con sistema previo
+        this.maxAgeParams = this.genes.maxAge;
+        this.creatureSpeedParams = this.genes.creatureSpeed;
+
         this.alive = true;
         this.bodyWallHealth = 100; // 8. Pared Corporal
         
@@ -243,6 +289,14 @@ class BionSimplex {
         this.birthZoneScore = this.calculateBirthZone();
         this.isMarked = false;
         this.markerColor = null;
+    }
+
+    // Helper: obtener valor efectivo de un gen (individual vs global)
+    getGene(geneKey) {
+        if (CONFIG.INDIVIDUAL_MODE) {
+            return this.genes[geneKey];
+        }
+        return CONFIG[GENE_DEFS[geneKey].key];
     }
 
     inheritTrait(parentValue) {
@@ -289,7 +343,8 @@ class BionSimplex {
             simulation.recordDead(this);
         }
         // Su cuerpo, energía y reserva se vuelven glucosa disponible
-        this.glucoseValue = (this.energia / CONFIG.FACTOR_ENERGIA) + this.reserva_glucosa + 5.0; 
+        const currentEnergyFactor = this.getGene('energyFactor') || 2.5; // fallback protect
+        this.glucoseValue = (this.energia / currentEnergyFactor) + this.reserva_glucosa + 5.0; 
         return null;
     }
 
@@ -327,8 +382,8 @@ class BionSimplex {
         if (!this.alive) return null;
 
         this.age++;
-        // Muerte natural (límite de vida)
-        const currentMaxAge = CONFIG.INDIVIDUAL_MODE ? this.maxAgeParams : CONFIG.MAX_AGE;
+        // 8. Pared Corporal: muerte natural (límite de vida)
+        const currentMaxAge = this.getGene('maxAge');
         if (this.age >= currentMaxAge) {
             return this.triggerDeath();
         }
@@ -346,7 +401,9 @@ class BionSimplex {
         this.glucose_actual = this.env.readGlucose(this.x, this.y);
         
         if (this.glucose_actual > 0) {
-            const consumed = this.env.consumeGlucose(this.x, this.y, 0.5); // Absorbe
+            // 1. BOCA: el tamaño define cuánta glucosa puede absorber por tick
+            const mouthSize = this.getGene('mouthSize');
+            const consumed = this.env.consumeGlucose(this.x, this.y, mouthSize);
             this.ingerir(consumed);
             this.ticksSinceFood = 0; // Reset hambre
         } else {
@@ -377,8 +434,19 @@ class BionSimplex {
             if (this.bodyWallHealth < 100) this.bodyWallHealth += 0.5;
         }
 
-        // 10. Sistema Reproductivo
-        if (this.reserva_glucosa > CONFIG.UMBRAL_REPRODUCCION) {
+        // 9. Bolsa de Reserva: limitar almacenamiento
+        const reserveCap = this.getGene('reserveCapacity');
+        if (this.reserva_glucosa > reserveCap) {
+            // Exceso se pierde como desecho
+            const excess = this.reserva_glucosa - reserveCap;
+            this.reserva_glucosa = reserveCap;
+            this.env.addGlucose(Math.floor(this.x), Math.floor(this.y), excess * 0.5);
+        }
+
+        // 10. Sistema Reproductivo: % de la bolsa de reserva necesario para dividirse
+        const reproThresholdPct = this.getGene('reproThreshold') / 100;
+        const reproGlucoseNeeded = reserveCap * reproThresholdPct;
+        if (this.reserva_glucosa >= reproGlucoseNeeded) {
             return this.reproducirse();
         }
 
@@ -391,17 +459,39 @@ class BionSimplex {
 
     procesar_glucosa() {
         if (this.reserva_glucosa > 0) {
-            const convertir = Math.min(this.reserva_glucosa, CONFIG.CAPACIDAD_PROCESO);
-            this.energia += convertir * CONFIG.FACTOR_ENERGIA;
+            // 2. BOLSA DIGESTIVA: capacidad de procesamiento por tick
+            const digestCap = this.getGene('digestCapacity');
+            const convertir = Math.min(this.reserva_glucosa, digestCap);
+            const overflow = this.reserva_glucosa > digestCap ? Math.min(this.reserva_glucosa - digestCap, digestCap * 0.5) : 0;
+            
+            // 3. CÁMARA DE ENERGÍA: ATP por unidad de glucosa procesada
+            const energyFactor = this.getGene('energyFactor');
+            this.energia += convertir * energyFactor;
             this.reserva_glucosa -= convertir;
+            
+            // Overflow: glucosa no procesada causa daño y se expulsa como desecho
+            if (overflow > 0) {
+                this.bodyWallHealth -= overflow * 2; // Daño proporcional
+                this.reserva_glucosa -= overflow;
+                // La glucosa no procesada se suelta al ambiente como desecho
+                this.env.addGlucose(Math.floor(this.x), Math.floor(this.y), overflow);
+            }
         }
     }
 
     decidir_movimiento() {
-        // Centro de decisión mejorado: gradiente + olfato multi-distancia + instinto de hambre
+        // 6. SENSOR QUÍMICO: determina rango de detección (olfato)
+        const sensorRange = this.getGene('sensorRange');
+        // 7. CENTRO DE DECISIÓN: capacidad de interpretar señales del sensor
+        const decisionCap = this.getGene('decisionCapacity');
         
-        // Oler glucosa a múltiples distancias (no solo a una fija)
-        const smellDistances = [1, 2, 3, 5];
+        // Generar distancias de muestreo proporcionales al sensor
+        const maxSmellDist = Math.max(1, Math.floor(sensorRange));
+        const smellDistances = [];
+        for (let d = 1; d <= maxSmellDist; d++) {
+            smellDistances.push(d);
+        }
+        
         const numSamples = 8; // Muestrear 8 direcciones por distancia
         let bestGlucose = this.glucose_actual;
         let bestDx = 0, bestDy = 0;
@@ -427,10 +517,21 @@ class BionSimplex {
         // Factor de desesperación basado en hambre acumulada
         const hungerUrgency = Math.min(1.0, this.ticksSinceFood / 80); // 0→1 en 80 ticks
         
+        // 7. CENTRO DE DECISIÓN: a menor capacidad, más ruido en la señal
+        // Si decisionCap es bajo, el organismo puede percibir glucosa pero no sabe dirigirse
+        const signalNoise = 1 - decisionCap; // 0 = sin ruido, 0.9 = casi ciego
+        if (signalNoise > 0 && bestGlucose > this.glucose_actual) {
+            // Añadir ruido angular proporcional a la falta de decisión
+            const noiseAngle = (Math.random() - 0.5) * Math.PI * signalNoise;
+            const origAngle = Math.atan2(bestDy, bestDx);
+            const noisyAngle = origAngle + noiseAngle;
+            bestDx = Math.cos(noisyAngle);
+            bestDy = Math.sin(noisyAngle);
+        }
+        
         if (bestGlucose > this.glucose_actual && bestGlucose > 0.05) {
-            // Hay glucosa detectada cerca → dirigirse hacia ella
-            // Cuanto más hambre, más brusco el giro (menos inercia)
-            const inertia = 0.3 * (1 - hungerUrgency * 0.5); // 0.3 normal → 0.15 desesperado
+            // Hay glucosa detectada → dirigirse (modulado por decisión)
+            const inertia = 0.3 * (1 - hungerUrgency * 0.5);
             this.direccion_actual.dx = this.direccion_actual.dx * inertia + bestDx * (1 - inertia);
             this.direccion_actual.dy = this.direccion_actual.dy * inertia + bestDy * (1 - inertia);
             // Normalizar
@@ -441,16 +542,14 @@ class BionSimplex {
             }
         } else if (this.glucose_actual > this.glucose_anterior) {
             // Gradiente positivo → sigue así
-            // direccion_actual se mantiene
         } else if (this.glucose_actual < this.glucose_anterior) {
-            // Vas mal, cambia dirección
-            const changeChance = 0.3 + hungerUrgency * 0.5; // 0.3 → 0.8 con hambre
+            // Vas mal, cambia dirección (modulado por decisión)
+            const changeChance = (0.3 + hungerUrgency * 0.5) * (0.5 + decisionCap * 0.5);
             if (Math.random() < changeChance) {
                 this.direccion_actual = this.randomDir();
             }
         } else {
             // Sin cambio en glucosa (zona muerta)
-            // Probabilidad de explorar escala con hambre: 10% normal → 70% desesperado
             const exploreChance = 0.1 + hungerUrgency * 0.6;
             if (Math.random() < exploreChance) {
                 this.direccion_actual = this.randomDir();
@@ -468,14 +567,21 @@ class BionSimplex {
             this.direccion_actual.dx = Math.cos(newAngle);
             this.direccion_actual.dy = Math.sin(newAngle);
 
-            let speed = CONFIG.INDIVIDUAL_MODE ? this.creatureSpeedParams : CONFIG.CREATURE_SPEED;
+            // 5. MÚSCULO CONTRÁCTIL: velocidad base
+            let speed = this.getGene('creatureSpeed');
+            
+            // 4. TUBOS DE DISTRIBUCIÓN: multiplican la eficiencia del músculo
+            const tubesMult = this.getGene('distributionTubes');
+            speed *= tubesMult;
             
             // Sprint de desesperación: boost de velocidad proporcional al hambre
-            // Máximo +50% de boost cuando está muy hambriento
             if (this.ticksSinceFood > 30) {
                 const desperationBoost = Math.min(0.5, (this.ticksSinceFood - 30) / 100);
                 speed *= (1 + desperationBoost);
             }
+            
+            // Techo natural de velocidad: límite físico del medio
+            speed = Math.min(speed, CONFIG.MAX_EFFECTIVE_SPEED);
             
             this.x += this.direccion_actual.dx * speed;
             this.y += this.direccion_actual.dy * speed;
@@ -496,13 +602,10 @@ class BionSimplex {
 
     reproducirse() {
         if (this.energia > CONFIG.COSTO_DIVISION) {
-            // Crear el hijo (copiar estado básico, apellido, y genes heredados)
+            // Crear el hijo: pasar TODOS los 10 genes como parentGenes
             const hijo = new BionSimplex(this.x, this.y, this.env, this.generation + 1, {
                 baseLastName: this.baseLastName
-            }, {
-                maxAge: this.maxAgeParams,
-                speed: this.creatureSpeedParams
-            });
+            }, { ...this.genes });
             
             // Dividir energía y recursos (ley de conservación en la división)
             this.energia = this.energia / 2;
@@ -537,7 +640,7 @@ class BionSimplex {
         const py = this.y * scaleY;
         
         // Vitalidad para opacidad y color (edad y HP)
-        const currentMaxAge = CONFIG.INDIVIDUAL_MODE ? this.maxAgeParams : CONFIG.MAX_AGE;
+        const currentMaxAge = this.getGene('maxAge');
         let vitality = Math.max(0, Math.min(1, (this.bodyWallHealth / 100) * (1 - this.age / currentMaxAge)));
         
         // Transparencia
@@ -565,9 +668,27 @@ class BionSimplex {
         let rot = 0;
 
         if (this.disintegrating) {
-            ctx.fillStyle = `rgba(255, 255, 255, ${this.disintegrateTimer / 30})`;
-            rx = r * (this.disintegrateTimer / 30);
+            const dProg = this.disintegrateTimer / 30; // 1 → 0
+            // Cuerpo se encoge y se pone ámbar/dorado
+            ctx.fillStyle = `rgba(255, 200, 50, ${dProg * 0.8})`;
+            rx = r * dProg;
             ry = rx;
+            
+            // Partículas de glucosa expandiéndose desde el cadáver
+            const numParticles = 6;
+            const expandRadius = (1 - dProg) * 25; // Se expande a medida que muere
+            const particleAlpha = dProg * 0.6;
+            for (let p = 0; p < numParticles; p++) {
+                const angle = (p / numParticles) * Math.PI * 2 + this.age * 0.1;
+                const dist = expandRadius * (0.4 + Math.sin(p * 1.7 + this.disintegrateTimer * 0.3) * 0.3);
+                const ppx = px + Math.cos(angle) * dist;
+                const ppy = py + Math.sin(angle) * dist;
+                const pSize = Math.max(1, 3 * dProg);
+                ctx.fillStyle = `rgba(255, 220, 80, ${particleAlpha})`;
+                ctx.fillRect(ppx - pSize/2, ppy - pSize/2, pSize, pSize);
+            }
+            // Restaurar color del cuerpo central
+            ctx.fillStyle = `rgba(255, 200, 50, ${dProg * 0.8})`;
         } else if (this.dividing) {
             ctx.fillStyle = '#ffff00';
             rx = r * (1 + 0.3 * Math.sin(this.divideTimer / 3));
@@ -644,7 +765,8 @@ class Simulation {
             this.founderStats[b.baseLastName] = {
                 speed: b.creatureSpeedParams,
                 birthZone: b.birthZoneScore,
-                maxAge: b.maxAgeParams
+                maxAge: b.maxAgeParams,
+                genes: { ...b.genes }
             };
         }
     }
@@ -700,7 +822,8 @@ class Simulation {
             birthZone: b.birthZoneScore,
             distanceCovered: b.distanceCovered,
             childrenCount: b.childrenCount,
-            generation: b.generation
+            generation: b.generation,
+            genes: b.genes ? { ...b.genes } : null
         });
         // Para evitar devorar la memoria por siempre, limitamos a 5000 muertos (si quieres performance)
         if (this.deadRecords.length > 5000) {
@@ -716,24 +839,27 @@ class Simulation {
         
         let newborns = 0, elderly = 0, maxAgeFound = 0, totalAge = 0;
         let curnamesTemp = {};
-        let clanSpdAcc = {};
-        let clanAgeAcc = {};
+        // Acumuladores para los 10 genes por clan
+        let clanGeneAcc = {};
 
         for (let b of this.bacteria) {
             if (b.age < 50) newborns++;
-            const currentMaxAge = CONFIG.INDIVIDUAL_MODE ? b.maxAgeParams : CONFIG.MAX_AGE;
+            const currentMaxAge = b.getGene('maxAge');
             if (b.age > currentMaxAge * 0.8) elderly++;
             if (b.age > maxAgeFound) maxAgeFound = b.age;
             totalAge += b.age;
 
             if (!curnamesTemp[b.baseLastName]) {
                 curnamesTemp[b.baseLastName] = 0;
-                clanSpdAcc[b.baseLastName] = 0;
-                clanAgeAcc[b.baseLastName] = 0;
+                clanGeneAcc[b.baseLastName] = {};
+                for (const gk in GENE_DEFS) {
+                    clanGeneAcc[b.baseLastName][gk] = 0;
+                }
             }
             curnamesTemp[b.baseLastName]++;
-            clanSpdAcc[b.baseLastName] += b.creatureSpeedParams;
-            clanAgeAcc[b.baseLastName] += b.maxAgeParams;
+            for (const gk in GENE_DEFS) {
+                clanGeneAcc[b.baseLastName][gk] += b.getGene(gk);
+            }
         }
 
         this.history.newborns.push(newborns);
@@ -741,20 +867,33 @@ class Simulation {
         this.history.maxAge.push(maxAgeFound);
         this.history.avgLife.push(this.bacteria.length > 0 ? parseFloat((totalAge / this.bacteria.length).toFixed(1)) : 0);
 
+        // Backwards compat + new unified structure
         if(!this.history.clanSpeed) this.history.clanSpeed = {};
         if(!this.history.clanMaxAge) this.history.clanMaxAge = {};
+        if(!this.history.clanGenes) this.history.clanGenes = {};
+        for (const gk in GENE_DEFS) {
+            if (!this.history.clanGenes[gk]) this.history.clanGenes[gk] = {};
+        }
 
         // 1. Añadir el valor a las familias que ya están en el historial  
         for (let t in this.history.surnames) {
             this.history.surnames[t].push(curnamesTemp[t] || 0);
             
-            const spdAvg = curnamesTemp[t] ? (clanSpdAcc[t] / curnamesTemp[t]) : null;
+            // Backwards compat
+            const spdAvg = curnamesTemp[t] ? (clanGeneAcc[t]?.creatureSpeed / curnamesTemp[t]) : null;
             if(!this.history.clanSpeed[t]) this.history.clanSpeed[t] = new Array(Math.max(0, this.history.epochs.length - 1)).fill(null);
             this.history.clanSpeed[t].push(spdAvg);
 
-            const ageAvg = curnamesTemp[t] ? (clanAgeAcc[t] / curnamesTemp[t]) : null;
+            const ageAvg = curnamesTemp[t] ? (clanGeneAcc[t]?.maxAge / curnamesTemp[t]) : null;
             if(!this.history.clanMaxAge[t]) this.history.clanMaxAge[t] = new Array(Math.max(0, this.history.epochs.length - 1)).fill(null);
             this.history.clanMaxAge[t].push(ageAvg);
+
+            // All 10 genes
+            for (const gk in GENE_DEFS) {
+                const avg = curnamesTemp[t] ? (clanGeneAcc[t]?.[gk] / curnamesTemp[t]) : null;
+                if (!this.history.clanGenes[gk][t]) this.history.clanGenes[gk][t] = new Array(Math.max(0, this.history.epochs.length - 1)).fill(null);
+                this.history.clanGenes[gk][t].push(avg);
+            }
         }
         
         // 2. Si hay familias nuevas en este tick que no estaban en el historial, acomodar su array 
@@ -766,10 +905,16 @@ class Simulation {
                 this.history.surnames[t].push(curnamesTemp[t]);
                 
                 this.history.clanSpeed[t] = new Array(len).fill(null);
-                this.history.clanSpeed[t].push(clanSpdAcc[t] / curnamesTemp[t]);
+                this.history.clanSpeed[t].push(clanGeneAcc[t].creatureSpeed / curnamesTemp[t]);
 
                 this.history.clanMaxAge[t] = new Array(len).fill(null);
-                this.history.clanMaxAge[t].push(clanAgeAcc[t] / curnamesTemp[t]);
+                this.history.clanMaxAge[t].push(clanGeneAcc[t].maxAge / curnamesTemp[t]);
+
+                // All 10 genes
+                for (const gk in GENE_DEFS) {
+                    if (!this.history.clanGenes[gk][t]) this.history.clanGenes[gk][t] = new Array(len).fill(null);
+                    this.history.clanGenes[gk][t].push(clanGeneAcc[t][gk] / curnamesTemp[t]);
+                }
             }
         }
     }
@@ -843,7 +988,8 @@ class Simulation {
                 fN: b.firstName, lN: b.baseLastName,
                 bE: b.bornEpoch, dE: b.diedEpoch,
                 mk: b.isMarked, mC: b.markerColor,
-                tsF: b.ticksSinceFood
+                tsF: b.ticksSinceFood,
+                genes: b.genes
             })),
             hist: this.history,
             deadRecs: this.deadRecords,
@@ -876,9 +1022,8 @@ class Simulation {
                 
                 CONFIG.INDIVIDUAL_MODE = state.individualMode || false;
                 document.getElementById('input-individual-mode').checked = CONFIG.INDIVIDUAL_MODE;
-                document.getElementById('input-creature-speed').disabled = CONFIG.INDIVIDUAL_MODE;
-                document.getElementById('container-creature-speed').style.opacity = CONFIG.INDIVIDUAL_MODE ? "0.5" : "1";
-                document.getElementById('label-creature-speed').style.opacity = CONFIG.INDIVIDUAL_MODE ? "0.5" : "1";
+                // Update gene panel opacity
+                updateGenePanelState();
 
                 // Decode Grid
                 const binaryStr = atob(gridStr);
@@ -892,8 +1037,16 @@ class Simulation {
                 this.bacteria = state.bacs.map(bd => {
                     const b = new BionSimplex(bd.x, bd.y, this.env, bd.g);
                     b.age = bd.age;
-                    b.maxAgeParams = bd.maxAge || (CONFIG.MAX_AGE + (Math.random()*800 - 400));
-                    b.creatureSpeedParams = bd.cSp || (CONFIG.CREATURE_SPEED * (0.2 + Math.random() * 2.5));
+                    // Restaurar genes: nuevo formato primero, luego fallback a viejo formato
+                    if (bd.genes) {
+                        b.genes = { ...bd.genes };
+                    } else {
+                        // Migración desde formato antiguo (solo tenía maxAge y speed)
+                        b.genes.maxAge = bd.maxAge || b.genes.maxAge;
+                        b.genes.creatureSpeed = bd.cSp || b.genes.creatureSpeed;
+                    }
+                    b.maxAgeParams = b.genes.maxAge;
+                    b.creatureSpeedParams = b.genes.creatureSpeed;
                     b.bodyWallHealth = bd.health;
                     b.energia = bd.e;
                     b.reserva_glucosa = bd.r;
@@ -926,6 +1079,17 @@ class Simulation {
                 this.history = state.hist || { epochs: [], pop: [], glucose: [], newborns: [], elderly: [], maxAge: [], avgLife: [], surnames: {}, clanSpeed: {}, clanMaxAge: {} };
                 this.deadRecords = state.deadRecs || [];
                 this.founderStats = state.founders || {};
+                
+                // Migration: ensure founderStats have genes data (older saves may not)
+                for (const surname in this.founderStats) {
+                    if (!this.founderStats[surname].genes) {
+                        // Try to reconstruct from a living bacterium of this family
+                        const member = this.bacteria.find(b => b.baseLastName === surname);
+                        if (member) {
+                            this.founderStats[surname].genes = { ...member.genes };
+                        }
+                    }
+                }
                 
                 return true;
             }
@@ -970,14 +1134,32 @@ function updateUI() {
             document.getElementById('insp-glu').innerText = "0";
             document.getElementById('insp-died').innerText = selectedBacteria.diedEpoch || "N/A";
         } else {
-            const currentMaxAge = Math.floor(CONFIG.INDIVIDUAL_MODE ? selectedBacteria.maxAgeParams : CONFIG.MAX_AGE);
+            const currentMaxAge = Math.floor(selectedBacteria.getGene('maxAge'));
             document.getElementById('insp-gen').innerText = selectedBacteria.generation;
             document.getElementById('insp-age').innerText = selectedBacteria.age + " / " + currentMaxAge;
-            document.getElementById('insp-glu').innerText = selectedBacteria.reserva_glucosa.toFixed(1);
+            document.getElementById('insp-glu').innerText = selectedBacteria.reserva_glucosa.toFixed(1) + " / " + selectedBacteria.getGene('reserveCapacity').toFixed(0);
             document.getElementById('insp-health').innerText = selectedBacteria.bodyWallHealth.toFixed(1) + "%";
             document.getElementById('insp-children').innerText = selectedBacteria.childrenCount;
             document.getElementById('insp-birth').innerText = selectedBacteria.birthZoneScore + " / 10";
             document.getElementById('insp-died').innerText = selectedBacteria.diedEpoch !== null ? selectedBacteria.diedEpoch : "Vivo";
+            
+            // Mostrar genes en el inspector
+            const genesEl = document.getElementById('insp-genes');
+            if (genesEl) {
+                let genesHtml = '';
+                for (const geneKey in GENE_DEFS) {
+                    const def = GENE_DEFS[geneKey];
+                    const val = selectedBacteria.genes[geneKey];
+                    const globalVal = CONFIG[def.key];
+                    const pct = ((val - def.min) / (def.max - def.min)) * 100;
+                    genesHtml += `<div class="gene-bar-row">
+                        <span class="gene-bar-label">${def.label}</span>
+                        <div class="gene-bar-track"><div class="gene-bar-fill" style="width:${pct}%"></div></div>
+                        <span class="gene-bar-val">${val.toFixed(2)}${def.unit}</span>
+                    </div>`;
+                }
+                genesEl.innerHTML = genesHtml;
+            }
         }
 
         if (selectedBacteria.isMarked) {
@@ -992,6 +1174,7 @@ function updateUI() {
     // Update Family Sidebar
     const familyContainer = document.getElementById('family-list-container');
     if (familyContainer) {
+        // Count living members per family
         const counts = {};
         for (const b of simulation.bacteria) {
             if (b.alive) {
@@ -999,16 +1182,67 @@ function updateUI() {
             }
         }
         
+        // Build a unified list: all founder families, sorted by living count (alive first, then extinct)
+        const founders = simulation.founderStats || {};
+        const allFamilies = Object.keys(founders);
+        const aliveFamilies = allFamilies.filter(n => (counts[n] || 0) > 0).sort((a,b) => (counts[b]||0) - (counts[a]||0));
+        const extinctFamilies = allFamilies.filter(n => !counts[n] || counts[n] === 0).sort();
+        const sortedFamilies = [...aliveFamilies, ...extinctFamilies];
+        
+        // Preserve expanded state between updates
+        if (!window._familyExpandedState) window._familyExpandedState = {};
+        
         let html = '';
-        for (const [name, count] of Object.entries(counts).sort((a,b) => b[1] - a[1])) {
+        for (const name of sortedFamilies) {
+            const count = counts[name] || 0;
+            const isExtinct = count === 0;
             const hColor = getClanColor(name);
             const color = `hsl(${hColor.h}, ${hColor.s}%, ${hColor.l}%)`;
-            html += `<div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); padding: 5px 10px; border-radius: 4px; border-left: 3px solid ${color};">
-                <span style="color: ${color}; font-weight: 600;">Fam. ${name}</span>
-                <span style="color: #e2e8f0;">${count}</span>
+            const isExpanded = !!window._familyExpandedState[name];
+            const founderData = founders[name];
+            
+            // Build gene bars HTML if founder has genes data
+            let genesHtml = '';
+            if (founderData && founderData.genes) {
+                for (const geneKey in GENE_DEFS) {
+                    const def = GENE_DEFS[geneKey];
+                    const val = founderData.genes[geneKey];
+                    if (val === undefined) continue;
+                    const pct = ((val - def.min) / (def.max - def.min)) * 100;
+                    genesHtml += `<div class="gene-bar-row">
+                        <span class="gene-bar-label">${def.label}</span>
+                        <div class="gene-bar-track"><div class="gene-bar-fill" style="width:${pct}%"></div></div>
+                        <span class="gene-bar-val">${val.toFixed(2)}${def.unit}</span>
+                    </div>`;
+                }
+            }
+            
+            html += `<div class="family-sidebar-card ${isExtinct ? 'extinct' : ''}" data-family-name="${name}">
+                <div class="family-sidebar-header" style="border-left-color: ${color};">
+                    <div class="family-sidebar-info">
+                        <span class="family-sidebar-name" style="color: ${color};">Fam. ${name}</span>
+                        ${isExtinct ? '<span class="family-sidebar-extinct-tag">EXTINTA</span>' : ''}
+                    </div>
+                    <span class="family-sidebar-count" style="${isExtinct ? 'color: #64748b;' : ''}">${isExtinct ? '✝' : count}</span>
+                </div>
+                <div class="family-sidebar-genes" style="display: ${isExpanded ? 'block' : 'none'};">
+                    <div class="family-sidebar-genes-title">Genoma Fundador</div>
+                    ${genesHtml}
+                </div>
             </div>`;
         }
         familyContainer.innerHTML = html;
+        
+        // Attach click listeners for expand/collapse
+        familyContainer.querySelectorAll('.family-sidebar-card').forEach(card => {
+            card.querySelector('.family-sidebar-header').addEventListener('click', () => {
+                const fname = card.dataset.familyName;
+                const genesDiv = card.querySelector('.family-sidebar-genes');
+                const isOpen = genesDiv.style.display !== 'none';
+                genesDiv.style.display = isOpen ? 'none' : 'block';
+                window._familyExpandedState[fname] = !isOpen;
+            });
+        });
     }
 }
 
@@ -1052,7 +1286,6 @@ if (!simulation.loadFromStorage()) {
     updateUI();
 }
 
-// Controls
 const btnStart = document.getElementById('btn-start');
 const btnStop = document.getElementById('btn-stop');
 const btnReset = document.getElementById('btn-reset');
@@ -1063,15 +1296,10 @@ const btnRegenGlucose = document.getElementById('btn-regen-glucose');
 const inputGlucoseAmt = document.getElementById('input-glucose-amt');
 const gluAmtVal = document.getElementById('glu-amt-val');
 const inputIndividualMode = document.getElementById('input-individual-mode');
-const inputCreatureSpeed = document.getElementById('input-creature-speed');
-const cSpeedVal = document.getElementById('c-speed-val');
-const containerCreatureSpeed = document.getElementById('container-creature-speed');
-const labelCreatureSpeed = document.getElementById('label-creature-speed');
 
 // Initialize settings from DOM
 CONFIG.START_POPULATION = parseInt(inputPop.value) || 10;
 CONFIG.GLUCOSE_BLOBS = parseInt(inputGlucoseAmt.value) || 15;
-CONFIG.CREATURE_SPEED = parseFloat(inputCreatureSpeed.value) || 0.5;
 CONFIG.INDIVIDUAL_MODE = inputIndividualMode.checked;
 let simulationSpeed = parseFloat(inputSpeed.value) || 1.0;
 
@@ -1086,11 +1314,29 @@ inputMutation.addEventListener('input', (e) => {
     mutationVal.innerText = CONFIG.MUTATION_RATE + '%';
 });
 
+// === GENE PANEL: Manual (Global) vs Aleatorio (Individual) ===
+function updateGenePanelState() {
+    const panel = document.getElementById('gene-sliders-container');
+    if (!panel) return;
+    const isIndividual = CONFIG.INDIVIDUAL_MODE;
+    // Deshabilitar/habilitar sliders del panel de genes
+    const sliders = panel.querySelectorAll('input[type=range]');
+    sliders.forEach(s => {
+        s.disabled = isIndividual;
+    });
+    panel.style.opacity = isIndividual ? '0.4' : '1';
+    panel.style.pointerEvents = isIndividual ? 'none' : 'auto';
+    // Update mode label
+    const modeLabel = document.getElementById('gene-mode-label');
+    if (modeLabel) {
+        modeLabel.textContent = isIndividual ? 'Aleatorio (Individual)' : 'Manual (Global)';
+        modeLabel.style.color = isIndividual ? '#f59e0b' : 'var(--accent-color)';
+    }
+}
+
 inputIndividualMode.addEventListener('change', (e) => {
     CONFIG.INDIVIDUAL_MODE = e.target.checked;
-    inputCreatureSpeed.disabled = CONFIG.INDIVIDUAL_MODE;
-    containerCreatureSpeed.style.opacity = CONFIG.INDIVIDUAL_MODE ? "0.5" : "1";
-    labelCreatureSpeed.style.opacity = CONFIG.INDIVIDUAL_MODE ? "0.5" : "1";
+    updateGenePanelState();
 });
 
 // Clan color toggle
@@ -1182,7 +1428,8 @@ inputPop.addEventListener('input', (e) => {
             simulation.founderStats[b.baseLastName] = {
                 speed: b.creatureSpeedParams,
                 birthZone: b.birthZoneScore,
-                maxAge: b.maxAgeParams
+                maxAge: b.maxAgeParams,
+                genes: { ...b.genes }
             };
         }
 
@@ -1271,7 +1518,8 @@ canvas.addEventListener('mousedown', (e) => {
             simulation.founderStats[b.baseLastName] = {
                 speed: b.creatureSpeedParams,
                 birthZone: b.birthZoneScore,
-                maxAge: b.maxAgeParams
+                maxAge: b.maxAgeParams,
+                genes: { ...b.genes }
             };
         }
 
@@ -1290,10 +1538,7 @@ canvas.addEventListener('mousedown', (e) => {
     }
 });
 
-inputCreatureSpeed.addEventListener('input', (e) => {
-    CONFIG.CREATURE_SPEED = parseFloat(e.target.value);
-    cSpeedVal.innerText = CONFIG.CREATURE_SPEED.toFixed(1) + 'x';
-});
+
 
 inputSpeed.addEventListener('input', (e) => {
     simulationSpeed = parseFloat(e.target.value);
@@ -1350,3 +1595,58 @@ btnReset.addEventListener('click', () => {
     updateUI();
     simulation.saveToStorage();
 });
+
+// === GENE PANEL INITIALIZATION ===
+(function initGenePanel() {
+    const container = document.getElementById('gene-sliders-container');
+    if (!container) return;
+    
+    let html = '';
+    for (const geneKey in GENE_DEFS) {
+        const def = GENE_DEFS[geneKey];
+        const configVal = CONFIG[def.key];
+        const decimals = def.step < 1 ? 2 : 0;
+        html += `<div class="gene-slider-card" data-gene="${geneKey}">
+            <div class="gene-slider-header">
+                <label>${def.label}</label>
+                <span class="gene-slider-val" id="gene-val-${geneKey}">${configVal.toFixed(decimals)}${def.unit}</span>
+            </div>
+            <div class="range-container">
+                <input type="range" id="gene-input-${geneKey}" 
+                    min="${def.min}" max="${def.max}" step="${def.step}" value="${configVal}">
+            </div>
+        </div>`;
+    }
+    container.innerHTML = html;
+    
+    // Attach listeners
+    for (const geneKey in GENE_DEFS) {
+        const def = GENE_DEFS[geneKey];
+        const decimals = def.step < 1 ? 2 : 0;
+        const input = document.getElementById(`gene-input-${geneKey}`);
+        const valDisplay = document.getElementById(`gene-val-${geneKey}`);
+        if (input) {
+            input.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                CONFIG[def.key] = val;
+                valDisplay.innerText = val.toFixed(decimals) + def.unit;
+            });
+        }
+    }
+    
+    updateGenePanelState();
+})();
+
+// Gene panel toggle (collapsible)
+const genePanelToggle = document.getElementById('gene-panel-toggle');
+if (genePanelToggle) {
+    genePanelToggle.addEventListener('click', () => {
+        const content = document.getElementById('gene-panel-content');
+        const icon = document.getElementById('gene-panel-icon');
+        if (content) {
+            const isHidden = content.style.display === 'none';
+            content.style.display = isHidden ? 'flex' : 'none';
+            if (icon) icon.textContent = isHidden ? '▾' : '▸';
+        }
+    });
+}

@@ -14,49 +14,12 @@ document.addEventListener('DOMContentLoaded', () => {
         '#84cc16', '#6366f1', '#d946ef', '#0ea5e9', '#10b981', '#f43f5e'
     ];
 
-    let globalLegendTimeout = null;
-    function createLegendClickHandler() {
-        return function(e, legendItem, legend) {
-            const index = legendItem.datasetIndex;
-            const ci = legend.chart;
 
-            if (e.native.detail === 2) {
-                // DOBLE CLICK: Aislar
-                clearTimeout(globalLegendTimeout);
-                
-                let allOthersHidden = true;
-                for (let i = 0; i < ci.data.datasets.length; i++) {
-                    if (i !== index && ci.isDatasetVisible(i)) {
-                        allOthersHidden = false; break;
-                    }
-                }
 
-                if (allOthersHidden && ci.isDatasetVisible(index)) {
-                    // Restaurar todos
-                    ci.data.datasets.forEach((ds, i) => ci.show(i));
-                } else {
-                    // Aislar
-                    ci.data.datasets.forEach((ds, i) => {
-                        if (i === index) ci.show(i);
-                        else ci.hide(i);
-                    });
-                }
-                ci.update();
-                return;
-            }
-
-            // CLICK SIMPLE: Toggle individual (Chart.js estilo nativo)
-            globalLegendTimeout = setTimeout(() => {
-                if (ci.isDatasetVisible(index)) ci.hide(index);
-                else ci.show(index);
-                ci.update();
-            }, 250);
-        };
-    }
-
-    // Mapa de colores persistente por familia
+    // Mapa de colores persistente y estado de visibilidad
     let familyColorMap = {};
     let familySortedNames = [];
+    let hiddenFamilies = new Set();
 
     function buildFamilyColorMap() {
         familyColorMap = {};
@@ -73,6 +36,67 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function attachFamilyChipListeners(container) {
+        const chips = container.querySelectorAll('.family-chip');
+        chips.forEach(chip => {
+            let clickTimeout = null;
+            chip.addEventListener('click', () => {
+                const name = chip.dataset.family;
+                if (clickTimeout) {
+                    // Doble clic: aislar familia
+                    clearTimeout(clickTimeout);
+                    clickTimeout = null;
+                    
+                    const allOthersHidden = (familySortedNames.length - 1 === hiddenFamilies.size) && !hiddenFamilies.has(name);
+                    
+                    if (allOthersHidden) {
+                        // Si ya estaba aislada devolvemos a todas
+                        hiddenFamilies.clear();
+                    } else {
+                        // Ocultamos a todas menos a la elegida
+                        familySortedNames.forEach(f => {
+                            if (f !== name) hiddenFamilies.add(f);
+                        });
+                        hiddenFamilies.delete(name);
+                    }
+                    updateAllChartsVisibility();
+                } else {
+                    // Single click
+                    clickTimeout = setTimeout(() => {
+                        clickTimeout = null;
+                        if (hiddenFamilies.has(name)) {
+                            hiddenFamilies.delete(name);
+                        } else {
+                            hiddenFamilies.add(name);
+                        }
+                        updateAllChartsVisibility();
+                    }, 250);
+                }
+            });
+        });
+    }
+
+    function updateAllChartsVisibility() {
+        // Actualizar visualmente todos los chips en todas las pestañas
+        document.querySelectorAll('.family-chip').forEach(c => {
+            const fname = c.dataset.family;
+            if (hiddenFamilies.has(fname)) c.classList.remove('active');
+            else c.classList.add('active');
+        });
+        
+        // Actualizar visibilidad en todos los gráficos activos para ECharts
+        [timelineChart, generationsChart, scatterChart, mutationsChart, successChart].forEach(chart => {
+            if (chart) {
+                familySortedNames.forEach(fname => {
+                    chart.dispatchAction({
+                        type: hiddenFamilies.has(fname) ? 'legendUnSelect' : 'legendSelect',
+                        name: `Fam. ${fname}`
+                    });
+                });
+            }
+        });
+    }
+
     function buildFamilyInfoHTML() {
         if (familySortedNames.length === 0) return '';
         const founders = simulation.founderStats || {};
@@ -83,7 +107,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const speedText = f ? f.speed.toFixed(2) : '?';
             const cunaText = f ? f.birthZone.toFixed(1) : '?';
             const maxAgeText = f ? Math.floor(f.maxAge) : '?';
-            html += `<div class="family-chip" style="border-left: 4px solid ${color};">
+            const isActive = !hiddenFamilies.has(name);
+            html += `<div class="family-chip ${isActive ? 'active' : ''}" data-family="${name}" style="border-left: 4px solid ${color};">
                 <strong style="color:${color};">Fam. ${name}</strong>
                 <span>Vel: ${speedText}</span>
                 <span>Recursos: ${cunaText}</span>
@@ -106,11 +131,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnClose.addEventListener('click', () => {
         modal.style.display = 'none';
-        if (timelineChart) timelineChart.destroy();
-        if (scatterChart) scatterChart.destroy();
-        if (generationsChart) generationsChart.destroy();
-        if (mutationsChart) mutationsChart.destroy();
-        if (successChart) successChart.destroy();
+        if (timelineChart) timelineChart.dispose();
+        if (scatterChart) scatterChart.dispose();
+        if (generationsChart) generationsChart.dispose();
+        if (mutationsChart) mutationsChart.dispose();
+        if (successChart) successChart.dispose();
     });
 
     tabBtns.forEach(btn => {
@@ -120,6 +145,18 @@ document.addEventListener('DOMContentLoaded', () => {
             
             btn.classList.add('active');
             document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+
+            // Fix squashed ECharts on hidden tabs
+            setTimeout(() => {
+                const map = {
+                    'timeline': timelineChart,
+                    'generations': generationsChart,
+                    'scatter': scatterChart,
+                    'mutations': mutationsChart,
+                    'success': successChart
+                };
+                if (map[btn.dataset.tab]) map[btn.dataset.tab].resize();
+            }, 10);
         });
     });
 
@@ -129,8 +166,54 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    document.querySelectorAll('input[name="mutation-type"], input[name="mutation-axis"]').forEach(radio => {
-        radio.addEventListener('change', () => {
+    // Mutation Gene Selector Dropdown
+    const mutGeneBtn = document.getElementById('mutation-gene-btn');
+    const mutGeneDropdown = document.getElementById('mutation-gene-dropdown');
+    const mutGeneLabel = document.getElementById('mutation-gene-label');
+    let selectedMutationGene = 'maxAge';
+
+    mutGeneBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = mutGeneDropdown.classList.contains('open');
+        mutGeneDropdown.classList.toggle('open');
+        mutGeneBtn.classList.toggle('open');
+    });
+
+    document.addEventListener('click', () => {
+        mutGeneDropdown.classList.remove('open');
+        mutGeneBtn.classList.remove('open');
+    });
+
+    mutGeneDropdown.addEventListener('click', (e) => {
+        e.stopPropagation();
+    });
+
+    document.querySelectorAll('#mutation-gene-dropdown .gene-option').forEach(opt => {
+        opt.addEventListener('click', () => {
+            selectedMutationGene = opt.dataset.gene;
+            mutGeneLabel.textContent = opt.querySelector('.gene-opt-name').textContent;
+            document.querySelectorAll('#mutation-gene-dropdown .gene-option').forEach(o => o.classList.remove('selected'));
+            opt.classList.add('selected');
+            mutGeneDropdown.classList.remove('open');
+            mutGeneBtn.classList.remove('open');
+            renderMutations();
+        });
+    });
+
+    // Mutation Axis Segmented Control
+    let selectedMutationAxis = 'epoch';
+    const segmentHighlight = document.querySelector('#mutation-axis-control .segment-highlight');
+
+    document.querySelectorAll('#mutation-axis-control .segment-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectedMutationAxis = btn.dataset.axis;
+            document.querySelectorAll('#mutation-axis-control .segment-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            if (selectedMutationAxis === 'generation') {
+                segmentHighlight.classList.add('right');
+            } else {
+                segmentHighlight.classList.remove('right');
+            }
             renderMutations();
         });
     });
@@ -157,173 +240,174 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderTimeline() {
-        if (timelineChart) timelineChart.destroy();
+        if (timelineChart) timelineChart.dispose();
         
         const container = document.getElementById('tab-timeline');
-        // Insert family info before chart
         let infoDiv = container.querySelector('.family-info-bar');
         if (infoDiv) infoDiv.remove();
         container.insertAdjacentHTML('afterbegin', buildFamilyInfoHTML());
-        
-        // Add a reset zoom button if it doesn't exist
-        if (!document.getElementById('btn-reset-zoom-timeline')) {
-            container.insertAdjacentHTML('beforeend', '<button id="btn-reset-zoom-timeline" class="btn secondary" style="margin-top: 10px; font-size: 0.8rem;">Restablecer Zoom</button>');
-            document.getElementById('btn-reset-zoom-timeline').addEventListener('click', () => {
-                if (timelineChart) timelineChart.resetZoom();
-            });
-        }
+        attachFamilyChipListeners(container);
 
-        const ctxT = document.getElementById('chart-timeline').getContext('2d');
+        const dom = document.getElementById('chart-timeline');
+        timelineChart = echarts.init(dom);
+
         const hist = simulation.history;
-
         if (!hist || hist.epochs.length === 0) return;
 
-        const datasets = [
+        const series = [
             {
-                label: 'Población Total',
+                name: 'Población Total',
+                type: 'line',
                 data: hist.pop,
-                borderColor: '#e2e8f0',
-                backgroundColor: 'rgba(226, 232, 240, 0.1)',
-                fill: true,
-                tension: 0.1,
-                yAxisID: 'y'
+                lineStyle: { color: '#e2e8f0' },
+                itemStyle: { color: '#e2e8f0' },
+                areaStyle: { color: 'rgba(226, 232, 240, 0.1)' },
+                smooth: true,
+                symbol: 'none',
+                yAxisIndex: 0
             },
             {
-                label: 'Glucosa',
+                name: 'Glucosa',
+                type: 'line',
                 data: hist.glucose,
-                borderColor: '#10b981',
-                borderDash: [5, 5],
-                tension: 0.1,
-                yAxisID: 'y1'
+                lineStyle: { color: '#10b981', type: 'dashed' },
+                itemStyle: { color: '#10b981' },
+                smooth: true,
+                symbol: 'none',
+                yAxisIndex: 1
             },
             {
-                label: 'Ancianos',
+                name: 'Ancianos',
+                type: 'line',
                 data: hist.elderly,
-                borderColor: '#94a3b8',
-                tension: 0.1,
-                yAxisID: 'y'
+                lineStyle: { color: '#94a3b8' },
+                itemStyle: { color: '#94a3b8' },
+                smooth: true,
+                symbol: 'none',
+                yAxisIndex: 0
             },
             {
-                label: 'Neonatos',
+                name: 'Neonatos',
+                type: 'line',
                 data: hist.newborns,
-                borderColor: '#f472b6',
-                tension: 0.1,
-                yAxisID: 'y'
-            },
-            {
-                label: 'Mayor Edad',
-                data: hist.maxAge,
-                borderColor: '#f59e0b',
-                tension: 0.1,
-                hidden: true,
-                yAxisID: 'y1'
-            },
-            {
-                label: 'Esperanza de vida prom.',
-                data: hist.avgLife,
-                borderColor: '#8b5cf6',
-                tension: 0.1,
-                hidden: true,
-                yAxisID: 'y1'
+                lineStyle: { color: '#f472b6' },
+                itemStyle: { color: '#f472b6' },
+                smooth: true,
+                symbol: 'none',
+                yAxisIndex: 0
             }
         ];
 
         for (const surname in hist.surnames) {
-            datasets.push({
-                label: `Fam. ${surname}`,
-                data: hist.surnames[surname],
-                borderColor: familyColorMap[surname] || '#ffffff',
-                tension: 0.1,
-                yAxisID: 'y',
-                hidden: true
-            });
-        }
+            let data = hist.surnames[surname];
+            let processedData = [];
+            let hasBeenAlive = false;
+            let hasDied = false;
 
-        timelineChart = new Chart(ctxT, {
-            type: 'line',
-            data: {
-                labels: hist.epochs,
-                datasets: datasets
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                color: '#e2e8f0',
-                interaction: {
-                    mode: 'index',
-                    intersect: false,
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: 'Épocas', color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' }
-                    },
-                    y: {
-                        type: 'linear',
-                        display: true,
-                        position: 'left',
-                        title: { display: true, text: 'Individuos', color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' }
-                    },
-                    y1: {
-                        type: 'linear',
-                        display: true,
-                        position: 'right',
-                        title: { display: true, text: 'Glucosa / Edad', color: '#94a3b8' },
-                        grid: { drawOnChartArea: false }
-                    }
-                },
-                plugins: {
-                    legend: {
-                        position: 'bottom',
-                        labels: { 
-                            color: '#e2e8f0',
-                            usePointStyle: true,
-                            padding: 15,
-                            font: { size: 11 }
-                        },
-                        onClick: createLegendClickHandler()
-                    },
-                    zoom: {
-                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
-                        pan: { enabled: true, mode: 'x' }
+            for (let i = 0; i < data.length; i++) {
+                if (data[i] > 0) {
+                    hasBeenAlive = true;
+                    hasDied = false;
+                    processedData.push(data[i]);
+                } else {
+                    if (hasBeenAlive && !hasDied) {
+                        hasDied = true;
+                        processedData.push(0);
+                    } else {
+                        processedData.push(null);
                     }
                 }
             }
-        });
+
+            series.push({
+                name: `Fam. ${surname}`,
+                type: 'line',
+                data: processedData,
+                lineStyle: { color: familyColorMap[surname] || '#ffffff' },
+                itemStyle: { color: familyColorMap[surname] || '#ffffff' },
+                smooth: true,
+                symbol: 'none',
+                yAxisIndex: 0
+            });
+        }
+
+        const option = {
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+            legend: { 
+                show: true, 
+                data: ['Población Total', 'Glucosa', 'Ancianos', 'Neonatos'],
+                bottom: 0,
+                textStyle: { color: '#e2e8f0' }
+            },
+            toolbox: {
+                feature: {
+                    dataZoom: { yAxisIndex: 'none', title: { zoom: 'Zoom-Area', back: 'Restaurar' } },
+                    restore: { title: 'Restaurar' }
+                },
+                iconStyle: { borderColor: '#94a3b8' }
+            },
+            dataZoom: [
+                { type: 'inside', start: 0, end: 100 },
+                { 
+                    type: 'slider', 
+                    start: 0, 
+                    end: 100, 
+                    bottom: 30,
+                    textStyle: { color: '#94a3b8' },
+                    borderColor: 'rgba(255,255,255,0.1)',
+                    fillerColor: 'rgba(59, 130, 246, 0.2)',
+                    handleStyle: { color: '#3b82f6' }
+                }
+            ],
+            grid: { left: '3%', right: '4%', bottom: '20%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                boundaryGap: false,
+                data: hist.epochs,
+                axisLabel: { color: '#94a3b8' },
+                axisLine: { lineStyle: { color: '#334155' } }
+            },
+            yAxis: [
+                {
+                    type: 'value',
+                    name: 'Individuos',
+                    nameTextStyle: { color: '#94a3b8' },
+                    axisLabel: { color: '#94a3b8' },
+                    splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+                },
+                {
+                    type: 'value',
+                    name: 'Glucosa',
+                    nameTextStyle: { color: '#94a3b8' },
+                    axisLabel: { color: '#94a3b8' },
+                    splitLine: { show: false }
+                }
+            ],
+            series: series
+        };
+
+        timelineChart.setOption(option);
     }
 
     function renderGenerations() {
-        if (generationsChart) generationsChart.destroy();
+        if (generationsChart) generationsChart.dispose();
 
         const container = document.getElementById('tab-generations');
         let infoDiv = container.querySelector('.family-info-bar');
         if (infoDiv) infoDiv.remove();
         container.insertAdjacentHTML('afterbegin', buildFamilyInfoHTML());
+        attachFamilyChipListeners(container);
 
-        // Collect all individuals (alive + dead)
         let allIndividuals = [...simulation.deadRecords];
         for (const b of simulation.bacteria) {
-            allIndividuals.push({
-                fullName: b.fullName,
-                baseLastName: b.baseLastName,
-                age: b.age,
-                maxAge: b.maxAgeParams,
-                speed: b.creatureSpeedParams,
-                birthZone: b.birthZoneScore,
-                distanceCovered: b.distanceCovered,
-                childrenCount: b.childrenCount,
-                generation: b.generation,
-                aliveTag: '(Vivo)'
-            });
+            allIndividuals.push({ baseLastName: b.baseLastName, generation: b.generation });
         }
 
         if (allIndividuals.length === 0) return;
 
-        // Build map: generation -> { surname -> count }
         const genMap = {};
         const allSurnames = new Set();
-
         for (const b of allIndividuals) {
             const gen = b.generation || 1;
             const surname = b.baseLastName;
@@ -336,63 +420,45 @@ document.addEventListener('DOMContentLoaded', () => {
         const generations = Object.keys(genMap).map(Number).sort((a, b) => a - b);
         const surnames = familySortedNames.filter(s => allSurnames.has(s));
 
-        const datasets = surnames.map(surname => ({
-            label: `Fam. ${surname}`,
+        const series = surnames.map(surname => ({
+            name: `Fam. ${surname}`,
+            type: 'bar',
+            stack: 'total',
             data: generations.map(g => genMap[g][surname] || 0),
-            backgroundColor: familyColorMap[surname] || '#ffffff',
-            borderColor: 'rgba(0,0,0,0.2)',
-            borderWidth: 1
+            itemStyle: { color: familyColorMap[surname] || '#ffffff' }
         }));
 
-        generationsChart = new Chart(document.getElementById('chart-generations').getContext('2d'), {
-            type: 'bar',
-            data: {
-                labels: generations.map(g => `Gen ${g}`),
-                datasets: datasets
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                color: '#e2e8f0',
-                scales: {
-                    x: {
-                        stacked: true,
-                        title: { display: true, text: 'Generación', color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' },
-                        ticks: { color: '#94a3b8' }
-                    },
-                    y: {
-                        stacked: true,
-                        title: { display: true, text: 'Cantidad de Individuos', color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' },
-                        ticks: { color: '#94a3b8' },
-                        beginAtZero: true
-                    }
+        generationsChart = echarts.init(document.getElementById('chart-generations'));
+        generationsChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+            legend: { show: false },
+            toolbox: {
+                feature: {
+                    dataZoom: { yAxisIndex: 'none', title: { zoom: 'Zoom-Area', back: 'Restaurar' } },
+                    restore: { title: 'Restaurar' }
                 },
-                plugins: {
-                    legend: { 
-                        position: 'bottom',
-                        labels: { color: '#e2e8f0', usePointStyle: true, padding: 15, font: { size: 11 } },
-                        onClick: createLegendClickHandler()
-                    },
-                    zoom: {
-                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
-                        pan: { enabled: true, mode: 'x' }
-                    },
-                    tooltip: {
-                        callbacks: {
-                            afterBody: function(tooltipItems) {
-                                const gen = tooltipItems[0].dataIndex;
-                                let total = 0;
-                                for (const ds of tooltipItems[0].chart.data.datasets) {
-                                    total += ds.data[gen] || 0;
-                                }
-                                return `Total en generación: ${total}`;
-                            }
-                        }
-                    }
-                }
-            }
+                iconStyle: { borderColor: '#94a3b8' }
+            },
+            dataZoom: [
+                { type: 'inside', xAxisIndex: 0 },
+                { type: 'inside', yAxisIndex: 0 }
+            ],
+            grid: { left: '3%', right: '4%', bottom: '5%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                data: generations.map(g => `Gen ${g}`),
+                axisLabel: { color: '#94a3b8' },
+                axisLine: { lineStyle: { color: '#334155' } }
+            },
+            yAxis: {
+                type: 'value',
+                name: 'Individuos',
+                nameTextStyle: { color: '#94a3b8' },
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            series: series
         });
     }
 
@@ -417,7 +483,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderScatterCharts() {
-        if (scatterChart) scatterChart.destroy();
+        if (scatterChart) scatterChart.dispose();
 
         const container = document.getElementById('tab-scatter');
         let infoDiv = container.querySelector('.family-info-bar');
@@ -425,6 +491,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         const filterControls = container.querySelector('.filter-controls');
         filterControls.insertAdjacentHTML('afterend', buildFamilyInfoHTML());
+        attachFamilyChipListeners(container);
         
         let allIndividuals = [ ...simulation.deadRecords ];
         for (const b of simulation.bacteria) {
@@ -433,11 +500,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 firstName: b.firstName,
                 baseLastName: b.baseLastName,
                 age: b.age,
-                maxAge: b.maxAgeParams,
-                birthZone: b.birthZoneScore,
-                speed: b.creatureSpeedParams,
-                distanceCovered: b.distanceCovered,
-                childrenCount: b.childrenCount,
+                maxAge: b.maxAgeParams !== undefined ? b.maxAgeParams : b.maxAge,
+                birthZone: b.birthZoneScore !== undefined ? b.birthZoneScore : b.birthZone,
+                speed: b.creatureSpeedParams !== undefined ? b.creatureSpeedParams : b.speed,
                 aliveTag: '(Vivo)'
             });
         }
@@ -452,131 +517,125 @@ document.addEventListener('DOMContentLoaded', () => {
             familyGroups[b.baseLastName].push(b);
         }
 
-        const datasets = [];
-
+        const series = [];
         for (const surname of familySortedNames) {
             const members = familyGroups[surname];
             if (!members) continue;
             const color = familyColorMap[surname];
 
-            datasets.push({
-                label: `Fam. ${surname}`,
+            series.push({
+                name: `Fam. ${surname}`,
+                type: 'scatter',
                 data: members.map(b => {
                     const xVal = scatterType === 'birthZone' ? b.birthZone : b.speed;
                     const yVal = (b.age / b.maxAge) * 100;
-                    return { x: xVal, y: yVal, r: 4, original: b };
+                    return [xVal, yVal, b]; 
                 }),
-                backgroundColor: color + '99',
-                borderColor: color
+                itemStyle: { color: color, opacity: 0.7 },
+                symbolSize: 8
             });
         }
 
-        const tooltipCallback = {
-            label: function(context) {
-                const b = context.raw.original;
-                const perc = ((b.age / b.maxAge) * 100).toFixed(1);
-                return `${b.fullName}: Realidad ${perc}% | Recursos ${b.birthZone} | Vel ${b.speed.toFixed(2)}`;
-            }
-        };
-
-        const onClickEvent = (e, elements, chart) => {
-            if(elements.length > 0) {
-                const dsIdx = elements[0].datasetIndex;
-                const idx = elements[0].index;
-                const b = chart.data.datasets[dsIdx].data[idx].original;
-                showIndividualCard(b);
-            }
-        };
-
-        if (!document.getElementById('btn-reset-zoom-scatter')) {
-            filterControls.insertAdjacentHTML('beforeend', '<button id="btn-reset-zoom-scatter" class="btn secondary" style="margin-left:auto; font-size:0.8rem;">Restablecer Zoom</button>');
-            document.getElementById('btn-reset-zoom-scatter').addEventListener('click', () => {
-                if (scatterChart) scatterChart.resetZoom();
-            });
-        }
-
-        scatterChart = new Chart(document.getElementById('chart-scatter').getContext('2d'), {
-            type: 'bubble',
-            data: { datasets: datasets },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                color: '#e2e8f0',
-                onClick: onClickEvent,
-                scales: {
-                    x: {
-                        title: { display: true, text: xAxisTitle, color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' },
-                        min: 0
-                    },
-                    y: {
-                        title: { display: true, text: yAxisTitle, color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' },
-                        min: 0,
-                        max: 120 
-                    }
-                },
-                plugins: {
-                    legend: { 
-                        position: 'bottom',
-                        labels: { color: '#e2e8f0', usePointStyle: true, padding: 10, font: { size: 10 } },
-                        onClick: createLegendClickHandler()
-                    },
-                    tooltip: { callbacks: tooltipCallback },
-                    zoom: {
-                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'xy' },
-                        pan: { enabled: true, mode: 'xy' }
-                    }
+        scatterChart = echarts.init(document.getElementById('chart-scatter'));
+        scatterChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: {
+                trigger: 'item',
+                formatter: function (params) {
+                    const b = params.data[2];
+                    const perc = ((b.age / b.maxAge) * 100).toFixed(1);
+                    return `${b.fullName}: Realidad ${perc}% <br/> Recursos ${b.birthZone} <br/> Vel ${b.speed.toFixed(2)}`;
                 }
-            }
+            },
+            legend: { show: false },
+            toolbox: {
+                feature: {
+                    dataZoom: { title: { zoom: 'Zoom-Area', back: 'Restaurar' } },
+                    brush: { type: ['rect', 'polygon', 'clear'] },
+                    restore: { title: 'Restaurar' }
+                },
+                iconStyle: { borderColor: '#94a3b8' }
+            },
+            dataZoom: [
+                { type: 'inside', xAxisIndex: 0, filterMode: 'empty' },
+                { type: 'inside', yAxisIndex: 0, filterMode: 'empty' }
+            ],
+            grid: { left: '3%', right: '8%', bottom: '5%', containLabel: true },
+            xAxis: {
+                type: 'value',
+                name: xAxisTitle,
+                nameLocation: 'middle',
+                nameGap: 30,
+                nameTextStyle: { color: '#94a3b8' },
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            yAxis: {
+                type: 'value',
+                name: yAxisTitle,
+                nameTextStyle: { color: '#94a3b8' },
+                min: 0,
+                max: 120,
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            series: series
+        });
+
+        scatterChart.on('click', function(params) {
+            const b = params.data[2];
+            showIndividualCard(b);
         });
     }
 
     function renderMutations() {
-        if (mutationsChart) mutationsChart.destroy();
+        if (mutationsChart) mutationsChart.dispose();
         
         const container = document.getElementById('tab-mutations');
         let infoDiv = container.querySelector('.family-info-bar');
         if (infoDiv) infoDiv.remove();
         
-        // Insert info bar after the filter controls so it stays at the top but below the tabs
         const filterControls = container.querySelector('.filter-controls');
         filterControls.insertAdjacentHTML('afterend', buildFamilyInfoHTML());
+        attachFamilyChipListeners(container);
 
-        if (!document.getElementById('btn-reset-zoom-mutations')) {
-            container.insertAdjacentHTML('beforeend', '<button id="btn-reset-zoom-mutations" class="btn secondary" style="margin-top: 10px; font-size: 0.8rem;">Restablecer Zoom</button>');
-            document.getElementById('btn-reset-zoom-mutations').addEventListener('click', () => {
-                if (mutationsChart) mutationsChart.resetZoom();
-            });
-        }
-
-        const type = document.querySelector('input[name="mutation-type"]:checked').value;
-        const axis = document.querySelector('input[name="mutation-axis"]:checked').value;
+        const geneKey = selectedMutationGene;
+        const axis = selectedMutationAxis;
         const hist = simulation.history;
 
         if (!hist || hist.epochs.length === 0) return;
 
-        const titleText = type === 'maxAge' ? 'Esperanza de Vida (Max Age)' : 'Rango de Movimiento (Speed)';
-        const datasets = [];
+        // Get gene label for Y axis
+        const geneDef = typeof GENE_DEFS !== 'undefined' ? GENE_DEFS[geneKey] : null;
+        const titleText = geneDef ? geneDef.label : geneKey;
+        const series = [];
         let chartLabels = [];
         let xAxisLabel = 'Épocas';
 
         if (axis === 'epoch') {
             xAxisLabel = 'Épocas';
             chartLabels = hist.epochs;
-            const dataMap = type === 'maxAge' ? hist.clanMaxAge : hist.clanSpeed;
-            if(dataMap) {
+
+            // Use new unified clanGenes if available, else fall back to legacy
+            let dataMap = null;
+            if (hist.clanGenes && hist.clanGenes[geneKey]) {
+                dataMap = hist.clanGenes[geneKey];
+            } else if (geneKey === 'maxAge' && hist.clanMaxAge) {
+                dataMap = hist.clanMaxAge;
+            } else if (geneKey === 'creatureSpeed' && hist.clanSpeed) {
+                dataMap = hist.clanSpeed;
+            }
+
+            if (dataMap) {
                 for (const surname in dataMap) {
                     if (familySortedNames.includes(surname)) {
-                        datasets.push({
-                            label: `Fam. ${surname}`,
+                        series.push({
+                            name: `Fam. ${surname}`,
+                            type: 'line',
                             data: dataMap[surname],
-                            borderColor: familyColorMap[surname] || '#ffffff',
-                            backgroundColor: familyColorMap[surname] || '#ffffff',
-                            tension: 0.2,
-                            borderWidth: 2,
-                            fill: false,
-                            spanGaps: true
+                            itemStyle: { color: familyColorMap[surname] || '#ffffff' },
+                            smooth: true,
+                            symbol: 'none'
                         });
                     }
                 }
@@ -597,88 +656,85 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!genMap[surname]) genMap[surname] = {};
                 if (!genMap[surname][gen]) genMap[surname][gen] = { sum: 0, count: 0 };
                 
-                const val = type === 'maxAge' ? (b.maxAgeParams !== undefined ? b.maxAgeParams : b.maxAge) : (b.creatureSpeedParams !== undefined ? b.creatureSpeedParams : b.speed);
-                genMap[surname][gen].sum += val;
-                genMap[surname][gen].count++;
+                // Try to get the value from genes object, then fall back to legacy fields
+                let val = null;
+                if (b.genes && b.genes[geneKey] !== undefined) {
+                    val = b.genes[geneKey];
+                } else if (geneKey === 'maxAge') {
+                    val = b.maxAgeParams !== undefined ? b.maxAgeParams : b.maxAge;
+                } else if (geneKey === 'creatureSpeed') {
+                    val = b.creatureSpeedParams !== undefined ? b.creatureSpeedParams : b.speed;
+                }
+                
+                if (val !== null && val !== undefined) {
+                    genMap[surname][gen].sum += val;
+                    genMap[surname][gen].count++;
+                }
             }
 
             chartLabels = Array.from({length: maxGen}, (_, i) => i + 1);
 
             for (const surname of familySortedNames) {
                 if (!genMap[surname]) continue;
-                
                 const data = [];
                 for (let g = 1; g <= maxGen; g++) {
-                    if (genMap[surname][g]) {
+                    if (genMap[surname][g] && genMap[surname][g].count > 0) {
                         data.push(genMap[surname][g].sum / genMap[surname][g].count);
                     } else {
                         data.push(null);
                     }
                 }
-
-                datasets.push({
-                    label: `Fam. ${surname}`,
+                series.push({
+                    name: `Fam. ${surname}`,
+                    type: 'line',
                     data: data,
-                    borderColor: familyColorMap[surname] || '#ffffff',
-                    backgroundColor: familyColorMap[surname] || '#ffffff',
-                    tension: 0.2,
-                    borderWidth: 2,
-                    fill: false,
-                    spanGaps: true
+                    itemStyle: { color: familyColorMap[surname] || '#ffffff' },
+                    smooth: true,
+                    symbol: 'none',
+                    connectNulls: true
                 });
             }
         }
 
-        mutationsChart = new Chart(document.getElementById('chart-mutations').getContext('2d'), {
-            type: 'line',
-            data: {
-                labels: chartLabels,
-                datasets: datasets
+        mutationsChart = echarts.init(document.getElementById('chart-mutations'));
+        mutationsChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'axis' },
+            legend: { show: false },
+            toolbox: {
+                feature: {
+                    dataZoom: { yAxisIndex: 'none', title: { zoom: 'Zoom-Area', back: 'Restaurar' } },
+                    restore: { title: 'Restaurar' }
+                },
+                iconStyle: { borderColor: '#94a3b8' }
             },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                color: '#e2e8f0',
-                interaction: {
-                    mode: 'nearest',
-                    axis: 'x',
-                    intersect: false
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: xAxisLabel, color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' }
-                    },
-                    y: {
-                        type: 'linear',
-                        display: true,
-                        position: 'left',
-                        title: { display: true, text: `Promedio Mutacional (${titleText})`, color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' }
-                    }
-                },
-                plugins: {
-                    legend: {
-                        position: 'bottom',
-                        labels: { 
-                            color: '#e2e8f0',
-                            usePointStyle: true,
-                            padding: 15,
-                            font: { size: 11 }
-                        },
-                        onClick: createLegendClickHandler()
-                    },
-                    zoom: {
-                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
-                        pan: { enabled: true, mode: 'x' }
-                    }
-                }
-            }
+            dataZoom: [
+                { type: 'inside', xAxisIndex: 0 },
+                { type: 'inside', yAxisIndex: 0 }
+            ],
+            grid: { left: '3%', right: '4%', bottom: '5%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                boundaryGap: false,
+                data: chartLabels,
+                name: xAxisLabel,
+                nameLocation: 'middle',
+                nameGap: 25,
+                axisLabel: { color: '#94a3b8' }
+            },
+            yAxis: {
+                type: 'value',
+                name: titleText,
+                nameTextStyle: { color: '#94a3b8' },
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            series: series
         });
     }
 
     function renderSuccessRate() {
-        if (successChart) successChart.destroy();
+        if (successChart) successChart.dispose();
 
         const container = document.getElementById('tab-success');
         let infoDiv = container.querySelector('.family-info-bar');
@@ -686,20 +742,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const filterControls = container.querySelector('.filter-controls');
         filterControls.insertAdjacentHTML('afterend', buildFamilyInfoHTML());
+        attachFamilyChipListeners(container);
 
         const type = document.querySelector('input[name="success-type"]:checked').value;
         const allDead = simulation.deadRecords || [];
 
-        // No podemos deducir un éxito si nunca ha muerto nadie
-        if (allDead.length === 0) {
-            return;
-        }
+        if (allDead.length === 0) return;
 
         let buckets = [];
         let xAxisLabel = '';
 
         if (type === 'birthZone') {
-            xAxisLabel = 'Recursos (0-10)';
+            xAxisLabel = 'Recursos en Zona Natal (0-10)';
             buckets = Array.from({length: 11}, (_, i) => ({ label: i.toString(), min: i - 0.5, max: i + 0.5 }));
         } else {
             let min = Infinity, max = -Infinity;
@@ -750,94 +804,82 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const labels = buckets.map(b => b.label);
-        const datasets = [];
+        const series = [];
 
-        datasets.push({
-            label: 'Población Total',
+        series.push({
+            name: 'Población Total',
+            type: 'line',
             data: familyData['Todas'].map(bk => bk.total > 0 ? (bk.successes / bk.total) * 100 : null),
-            borderColor: '#ffffff',
-            backgroundColor: '#ffffff',
-            borderStyle: 'dashed',
-            borderDash: [5, 5],
-            borderWidth: 3,
-            tension: 0.3,
-            spanGaps: true
+            lineStyle: { color: '#ffffff', type: 'dashed', width: 3 },
+            itemStyle: { color: '#ffffff' },
+            smooth: true,
+            connectNulls: true
         });
 
         for (const surname of familySortedNames) {
-            datasets.push({
-                label: `Fam. ${surname}`,
+            series.push({
+                name: `Fam. ${surname}`,
+                type: 'line',
                 data: familyData[surname].map(bk => bk.total > 0 ? (bk.successes / bk.total) * 100 : null),
-                borderColor: familyColorMap[surname],
-                backgroundColor: familyColorMap[surname],
-                borderWidth: 2,
-                tension: 0.3,
-                spanGaps: true
+                itemStyle: { color: familyColorMap[surname] },
+                smooth: true,
+                connectNulls: true
             });
         }
 
-        if (!document.getElementById('btn-reset-zoom-success')) {
-            filterControls.insertAdjacentHTML('beforeend', '<button id="btn-reset-zoom-success" class="btn secondary" style="margin-left:auto; font-size:0.8rem;">Restablecer Zoom</button>');
-            document.getElementById('btn-reset-zoom-success').addEventListener('click', () => {
-                if (successChart) successChart.resetZoom();
-            });
-        }
-
-        successChart = new Chart(document.getElementById('chart-success').getContext('2d'), {
-            type: 'line',
-            data: { labels, datasets },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                color: '#e2e8f0',
-                interaction: {
-                    mode: 'nearest',
-                    axis: 'x',
-                    intersect: false
-                },
-                scales: {
-                    x: {
-                        title: { display: true, text: xAxisLabel, color: '#94a3b8' },
-                        grid: { color: 'rgba(255,255,255,0.05)' }
-                    },
-                    y: {
-                        type: 'linear',
-                        display: true,
-                        position: 'left',
-                        min: 0,
-                        max: 100,
-                        title: { display: true, text: 'Tasa de Éxito Vital (%)', color: '#f59e0b' },
-                        grid: { color: 'rgba(255,255,255,0.05)' }
-                    }
-                },
-                plugins: {
-                    legend: {
-                        position: 'bottom',
-                        labels: { color: '#e2e8f0', usePointStyle: true, padding: 15, font: { size: 11 } },
-                        onClick: createLegendClickHandler()
-                    },
-                    zoom: {
-                        zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
-                        pan: { enabled: true, mode: 'x' }
-                    },
-                    tooltip: {
-                        callbacks: {
-                            afterBody: function(tooltipItems) {
-                                const dsIdx = tooltipItems[0].datasetIndex;
-                                const index = tooltipItems[0].dataIndex;
-                                const dsLabel = tooltipItems[0].dataset.label;
-                                let key = 'Todas';
-                                if (dsLabel.startsWith('Fam.')) {
-                                    key = dsLabel.split(' ')[1];
-                                }
-                                const bk = familyData[key][index];
-                                if (!bk || bk.total === 0) return 'Sin datos';
-                                return `Completado: ${bk.successes} de ${bk.total} ind.`;
-                            }
-                        }
-                    }
+        successChart = echarts.init(document.getElementById('chart-success'));
+        successChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: {
+                trigger: 'axis',
+                formatter: function(params) {
+                    let text = params[0].name + '<br/>';
+                    params.forEach(p => {
+                        let key = p.seriesName.replace('Fam. ', '');
+                        if (p.seriesName === 'Población Total') key = 'Todas';
+                        const bk = familyData[key][p.dataIndex];
+                        text += `${p.marker} ${p.seriesName}: ${bk.successes}/${bk.total} (${p.value.toFixed(1)}%)<br/>`;
+                    });
+                    return text;
                 }
-            }
+            },
+            legend: { 
+                show: true,
+                data: ['Población Total'],
+                bottom: 0,
+                textStyle: { color: '#e2e8f0' }
+            },
+            toolbox: {
+                feature: {
+                    dataZoom: { yAxisIndex: 'none', title: { zoom: 'Zoom-Area', back: 'Restaurar' } },
+                    restore: { title: 'Restaurar' }
+                },
+                iconStyle: { borderColor: '#94a3b8' }
+            },
+            dataZoom: [
+                { type: 'inside', xAxisIndex: 0 },
+                { type: 'inside', yAxisIndex: 0 }
+            ],
+            grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                boundaryGap: false,
+                data: labels,
+                name: xAxisLabel,
+                nameLocation: 'middle',
+                nameGap: 30,
+                axisLabel: { color: '#94a3b8' }
+            },
+            yAxis: {
+                type: 'value',
+                name: 'Tasa de Éxito Vital (%)',
+                nameTextStyle: { color: '#f59e0b' },
+                min: 0,
+                max: 100,
+                axisLabel: { color: '#94a3b8' },
+                splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } }
+            },
+            series: series
         });
     }
 
@@ -937,4 +979,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         document.getElementById('records-container').innerHTML = html;
     }
+
+    window.addEventListener('resize', () => {
+        if (timelineChart) timelineChart.resize();
+        if (generationsChart) generationsChart.resize();
+        if (scatterChart) scatterChart.resize();
+        if (mutationsChart) mutationsChart.resize();
+        if (successChart) successChart.resize();
+    });
+
 });
