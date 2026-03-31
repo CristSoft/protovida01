@@ -1129,6 +1129,162 @@ class Simulation {
     }
 }
 
+// ========================================
+// === HISTORY MANAGER (UNDO/REDO) ===
+// ========================================
+class HistoryManager {
+    constructor(maxSteps = 30) {
+        this.undoStack = [];
+        this.redoStack = [];
+        this.maxSteps = maxSteps;
+        this.isRestoring = false;
+    }
+
+    saveState() {
+        if (this.isRestoring || typeof simulation === 'undefined' || !simulation) return;
+        const state = {
+            grid: new Float32Array(simulation.env.grid),
+            bacteria: simulation.bacteria.map(b => ({
+                x: b.x, y: b.y, g: b.generation, age: b.age, health: b.bodyWallHealth,
+                e: b.energia, r: b.reserva_glucosa, maxAge: b.maxAgeParams, cSp: b.creatureSpeedParams,
+                alive: b.alive, disTimer: b.disintegrateTimer, gluVal: b.glucoseValue,
+                ch: b.childrenCount, bz: b.birthZoneScore, dist: b.distanceCovered,
+                fN: b.firstName, lN: b.baseLastName,
+                bE: b.bornEpoch, dE: b.diedEpoch,
+                mk: b.isMarked, mC: b.markerColor,
+                tsF: b.ticksSinceFood,
+                genes: b.genes ? { ...b.genes } : null
+            })),
+            walls: JSON.parse(JSON.stringify(containmentWalls)),
+            pop: CONFIG.START_POPULATION
+        };
+        this.undoStack.push(state);
+        if (this.undoStack.length > this.maxSteps) this.undoStack.shift();
+        this.redoStack = []; 
+        this.updateButtons();
+    }
+
+    saveCurrentTo(stack) {
+        if (typeof simulation === 'undefined' || !simulation) return;
+        const state = {
+            grid: new Float32Array(simulation.env.grid),
+            bacteria: simulation.bacteria.map(b => ({
+                x: b.x, y: b.y, g: b.generation, age: b.age, health: b.bodyWallHealth,
+                e: b.energia, r: b.reserva_glucosa, maxAge: b.maxAgeParams, cSp: b.creatureSpeedParams,
+                alive: b.alive, disTimer: b.disintegrateTimer, gluVal: b.glucoseValue,
+                ch: b.childrenCount, bz: b.birthZoneScore, dist: b.distanceCovered,
+                fN: b.firstName, lN: b.baseLastName,
+                bE: b.bornEpoch, dE: b.diedEpoch,
+                mk: b.isMarked, mC: b.markerColor,
+                tsF: b.ticksSinceFood,
+                genes: b.genes ? { ...b.genes } : null
+            })),
+            walls: JSON.parse(JSON.stringify(containmentWalls)),
+            pop: CONFIG.START_POPULATION
+        };
+        stack.push(state);
+    }
+
+    undo() {
+        if (this.undoStack.length === 0) return;
+        this.isRestoring = true;
+        this.saveCurrentTo(this.redoStack);
+        const state = this.undoStack.pop();
+        this.restoreState(state);
+        this.isRestoring = false;
+        this.updateButtons();
+    }
+
+    redo() {
+        if (this.redoStack.length === 0) return;
+        this.isRestoring = true;
+        this.saveCurrentTo(this.undoStack);
+        const state = this.redoStack.pop();
+        this.restoreState(state);
+        this.isRestoring = false;
+        this.updateButtons();
+    }
+    
+    clear() {
+        this.undoStack = [];
+        this.redoStack = [];
+        this.updateButtons();
+    }
+
+    restoreState(state) {
+        simulation.env.grid = new Float32Array(state.grid);
+        simulation.bacteria = state.bacteria.map(bd => {
+            const b = new BionSimplex(bd.x, bd.y, simulation.env, bd.g);
+            b.age = bd.age;
+            b.genes = bd.genes ? { ...bd.genes } : b.genes;
+            b.maxAgeParams = b.genes.maxAge || bd.maxAge || b.maxAgeParams;
+            b.creatureSpeedParams = b.genes.creatureSpeed || bd.cSp || b.creatureSpeedParams;
+            b.bodyWallHealth = bd.health;
+            b.energia = bd.e;
+            b.reserva_glucosa = bd.r;
+            b.childrenCount = bd.ch || 0;
+            b.birthZoneScore = bd.bz || 0;
+            b.firstName = bd.fN || 'Sujeto';
+            b.baseLastName = bd.lN || 'Anónimo';
+            b.fullName = `${b.firstName} ${b.baseLastName} ${b.generation}`;
+            b.bornEpoch = bd.bE || 0;
+            b.diedEpoch = bd.dE || null;
+            b.isMarked = bd.mk || false;
+            b.markerColor = bd.mC || null;
+            if (bd.alive === false) {
+                b.alive = false;
+                b.disintegrating = true;
+                b.disintegrateTimer = bd.disTimer || 0;
+                b.glucoseValue = bd.gluVal || 0;
+            }
+            if (bd.dist) b.distanceCovered = bd.dist;
+            b.ticksSinceFood = bd.tsF || 0;
+            return b;
+        });
+        
+        simulation.markedBacteria = simulation.bacteria.filter(b => b.isMarked);
+        
+        containmentWalls = JSON.parse(JSON.stringify(state.walls));
+        CONFIG.START_POPULATION = state.pop;
+        if(document.getElementById('input-pop')) document.getElementById('input-pop').value = state.pop;
+        
+        simulation.founderStats = {};
+        for (const b of simulation.bacteria) {
+            simulation.founderStats[b.baseLastName] = {
+                speed: b.creatureSpeedParams,
+                birthZone: b.birthZoneScore,
+                maxAge: b.maxAgeParams,
+                genes: { ...b.genes }
+            };
+        }
+        
+        selectedBacteria = null;
+        selectedGeometry = null;
+        document.getElementById('inspector-panel').style.display = 'none';
+        
+        if (!isRunning) {
+            simulation.render(ctx);
+            if (typeof renderWalls === 'function') renderWalls(ctx);
+            updateUI();
+        }
+        simulation.saveToStorage('bion_state');
+    }
+
+    updateButtons() {
+        const btnUndo = document.getElementById('btn-undo');
+        const btnRedo = document.getElementById('btn-redo');
+        if (btnUndo) {
+            btnUndo.disabled = this.undoStack.length === 0;
+            btnUndo.classList.toggle('disabled', this.undoStack.length === 0);
+        }
+        if (btnRedo) {
+            btnRedo.disabled = this.redoStack.length === 0;
+            btnRedo.classList.toggle('disabled', this.redoStack.length === 0);
+        }
+    }
+}
+const historyMgr = new HistoryManager();
+
 function getNextPredefinedClanName(sim) {
     const activeNames = new Set(sim.bacteria.map(b => b.baseLastName));
     for (const clan of PREDEFINED_CLANS) {
@@ -1603,14 +1759,26 @@ document.getElementById('tool-wall').addEventListener('click', () => setActiveTo
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-    switch(e.key.toLowerCase()) {
-        case 's': setActiveTool('select'); break;
-        case 'p': setActiveTool('populate'); break;
-        case 'a': setActiveTool('food'); break;
-        case 'w': setActiveTool('wall'); break;
-        case 'g': document.getElementById('btn-drop-glucose').click(); break;
+    
+    if (e.ctrlKey) {
+        if (e.key.toLowerCase() === 'z') { e.preventDefault(); historyMgr.undo(); }
+        if (e.key.toLowerCase() === 'y') { e.preventDefault(); historyMgr.redo(); }
+    } else {
+        switch(e.key.toLowerCase()) {
+            case 's': setActiveTool('select'); break;
+            case 'p': setActiveTool('populate'); break;
+            case 'a': setActiveTool('food'); break;
+            case 'w': setActiveTool('wall'); break;
+            case 'g': document.getElementById('btn-drop-glucose').click(); break;
+        }
     }
 });
+
+// History UI buttons
+const btnUndo = document.getElementById('btn-undo');
+const btnRedo = document.getElementById('btn-redo');
+if (btnUndo) btnUndo.addEventListener('click', () => historyMgr.undo());
+if (btnRedo) btnRedo.addEventListener('click', () => historyMgr.redo());
 
 // Populate count num-select
 document.getElementById('populate-count-dec').addEventListener('click', () => {
@@ -1653,6 +1821,91 @@ function updateBrushPreview(clientX, clientY) {
 
 // Track mouse over canvas for brush preview
 canvas.addEventListener('mousemove', (e) => {
+    // Check resizing handle
+    if (resizingGeometryHandle !== null && originalResizingBounds) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = VW / CONFIG.GRID_W;
+        const scaleY = VH / CONFIG.GRID_H;
+        let extX = ((e.clientX - rect.left) / rect.width * VW) / scaleX;
+        let extY = ((e.clientY - rect.top) / rect.height * VH) / scaleY;
+
+        if (resizingGeometryHandle === -1 && originalDragStartPointer) {
+            const dx = extX - originalDragStartPointer.x;
+            const dy = extY - originalDragStartPointer.y;
+            for (let j = 0; j < containmentWalls.length; j++) {
+                if (containmentWalls[j].groupId === selectedGeometry) {
+                    const origWall = originalResizingWalls[j];
+                    containmentWalls[j].x1 = Math.max(0, Math.min(CONFIG.GRID_W - 1, origWall.x1 + dx));
+                    containmentWalls[j].y1 = Math.max(0, Math.min(CONFIG.GRID_H - 1, origWall.y1 + dy));
+                    containmentWalls[j].x2 = Math.max(0, Math.min(CONFIG.GRID_W - 1, origWall.x2 + dx));
+                    containmentWalls[j].y2 = Math.max(0, Math.min(CONFIG.GRID_H - 1, origWall.y2 + dy));
+                }
+            }
+            if (!isRunning) {
+                simulation.render(ctx);
+                renderWalls(ctx);
+            }
+            return;
+        }
+
+        let {minX, minY, maxX, maxY} = originalResizingBounds;
+        if (resizingGeometryHandle === 0) { minX = extX; minY = extY; }
+        if (resizingGeometryHandle === 1) { minY = extY; }
+        if (resizingGeometryHandle === 2) { maxX = extX; minY = extY; }
+        if (resizingGeometryHandle === 3) { minX = extX; }
+        if (resizingGeometryHandle === 4) { maxX = extX; }
+        if (resizingGeometryHandle === 5) { minX = extX; maxY = extY; }
+        if (resizingGeometryHandle === 6) { maxY = extY; }
+        if (resizingGeometryHandle === 7) { maxX = extX; maxY = extY; }
+
+        const MIN_SIZE = 1.0;
+        if (maxX - minX < MIN_SIZE) {
+            if ([0, 3, 5].includes(resizingGeometryHandle)) minX = maxX - MIN_SIZE;
+            else maxX = minX + MIN_SIZE;
+        }
+        if (maxY - minY < MIN_SIZE) {
+            if ([0, 1, 2].includes(resizingGeometryHandle)) minY = maxY - MIN_SIZE;
+            else maxY = minY + MIN_SIZE;
+        }
+        
+        const origW = originalResizingBounds.maxX - originalResizingBounds.minX || 0.001;
+        const origH = originalResizingBounds.maxY - originalResizingBounds.minY || 0.001;
+        const newW = maxX - minX;
+        const newH = maxY - minY;
+
+        for (let j = 0; j < containmentWalls.length; j++) {
+            if (containmentWalls[j].groupId === selectedGeometry) {
+                const origWall = originalResizingWalls[j];
+                const nx1 = (origWall.x1 - originalResizingBounds.minX) / origW;
+                const ny1 = (origWall.y1 - originalResizingBounds.minY) / origH;
+                const nx2 = (origWall.x2 - originalResizingBounds.minX) / origW;
+                const ny2 = (origWall.y2 - originalResizingBounds.minY) / origH;
+                containmentWalls[j].x1 = Math.max(0, Math.min(CONFIG.GRID_W - 1, minX + nx1 * newW));
+                containmentWalls[j].y1 = Math.max(0, Math.min(CONFIG.GRID_H - 1, minY + ny1 * newH));
+                containmentWalls[j].x2 = Math.max(0, Math.min(CONFIG.GRID_W - 1, minX + nx2 * newW));
+                containmentWalls[j].y2 = Math.max(0, Math.min(CONFIG.GRID_H - 1, minY + ny2 * newH));
+            }
+        }
+        if (!isRunning) {
+            simulation.render(ctx);
+            renderWalls(ctx);
+        }
+        return; // handled
+    }
+
+    // handle cursor updates for geometry
+    if (selectedGeometry && currentTool === 'select' && !isFoodPainting && !wallDrawing && !brushAdjusting) {
+        const rect = canvas.getBoundingClientRect();
+        const logicalX = ((e.clientX - rect.left) / rect.width * VW) / (VW / CONFIG.GRID_W);
+        const logicalY = ((e.clientY - rect.top) / rect.height * VH) / (VH / CONFIG.GRID_H);
+        const handle = checkGeometryHandle(logicalX, logicalY);
+        canvas.style.cursor = handle ? (handle.index === -1 ? 'move' : getGeometryHandles(0,0,0,0)[handle.index].cursor) : 'default';
+    } else if (currentTool !== 'select') {
+        canvas.style.cursor = 'crosshair';
+    } else {
+        canvas.style.cursor = 'default';
+    }
+
     updateBrushPreview(e.clientX, e.clientY);
     
     // Brush adjustment with Alt+RMB
@@ -1795,6 +2048,7 @@ canvas.addEventListener('mousedown', (e) => {
             handlePopulateTool(logicalX, logicalY, e);
             break;
         case 'food':
+            historyMgr.saveState();
             isFoodPainting = true;
             brushPreview.classList.toggle('erasing', e.ctrlKey);
             applyBrush(logicalX, logicalY, e.ctrlKey);
@@ -1811,6 +2065,13 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mouseup', (e) => {
+    if (resizingGeometryHandle !== null) {
+        resizingGeometryHandle = null;
+        originalResizingBounds = null;
+        originalResizingWalls = null;
+        simulation.saveToStorage('bion_state');
+        return;
+    }
     if (brushAdjusting) {
         brushAdjusting = false;
         return;
@@ -1864,6 +2125,7 @@ window.addEventListener('mouseup', (e) => {
 
         const dist = Math.sqrt((endX-startX)**2 + (endY-startY)**2);
         if (dist > 1) { // Minimum length
+            historyMgr.saveState();
             if (currentWallShape === 'rect') {
                 addSeg(startX, startY, endX, startY);
                 addSeg(endX, startY, endX, endY);
@@ -1898,30 +2160,113 @@ window.addEventListener('mouseup', (e) => {
 });
 
 // === TOOL HANDLERS ===
+let selectedGeometry = null;
+let resizingGeometryHandle = null;
+let originalResizingBounds = null;
+let originalResizingWalls = null;
+let originalDragStartPointer = null;
+
+function getGeometryHandles(minX, minY, maxX, maxY) {
+    const mx = (minX + maxX) / 2;
+    const my = (minY + maxY) / 2;
+    return [
+        {x: minX, y: minY, cursor: 'nwse-resize'}, // 0 TL
+        {x: mx, y: minY, cursor: 'ns-resize'},     // 1 TC
+        {x: maxX, y: minY, cursor: 'nesw-resize'}, // 2 TR
+        {x: minX, y: my, cursor: 'ew-resize'},     // 3 ML
+        {x: maxX, y: my, cursor: 'ew-resize'},     // 4 MR
+        {x: minX, y: maxY, cursor: 'nesw-resize'}, // 5 BL
+        {x: mx, y: maxY, cursor: 'ns-resize'},     // 6 BC
+        {x: maxX, y: maxY, cursor: 'nwse-resize'}  // 7 BR
+    ];
+}
+
+function checkGeometryHandle(logicalX, logicalY) {
+    if (!selectedGeometry) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const w of containmentWalls) {
+        if (w.groupId === selectedGeometry) {
+            minX = Math.min(minX, w.x1, w.x2);
+            minY = Math.min(minY, w.y1, w.y2);
+            maxX = Math.max(maxX, w.x1, w.x2);
+            maxY = Math.max(maxY, w.y1, w.y2);
+        }
+    }
+    if (minX === Infinity) return null;
+    const handles = getGeometryHandles(minX, minY, maxX, maxY);
+    const THRESHOLD = 3.0;
+    for (let i = 0; i < handles.length; i++) {
+        const d = Math.max(Math.abs(handles[i].x - logicalX), Math.abs(handles[i].y - logicalY));
+        if (d < THRESHOLD) return { index: i, bounds: {minX, minY, maxX, maxY} };
+    }
+    if (logicalX >= minX && logicalX <= maxX && logicalY >= minY && logicalY <= maxY) {
+        return { index: -1, bounds: {minX, minY, maxX, maxY} };
+    }
+    return null;
+}
+
 function handleSelectTool(logicalX, logicalY, e) {
-    // Find nearest bacteria
+    if (selectedGeometry) {
+        const handle = checkGeometryHandle(logicalX, logicalY);
+        if (handle) {
+            historyMgr.saveState();
+            resizingGeometryHandle = handle.index;
+            originalResizingBounds = handle.bounds;
+            originalResizingWalls = JSON.parse(JSON.stringify(containmentWalls));
+            if (handle.index === -1) {
+                originalDragStartPointer = { x: logicalX, y: logicalY };
+            }
+            return;
+        }
+    }
+
+    let clickedGeometryGroupId = null;
+    let minDistG = 2.0;
+    for (const w of containmentWalls) {
+        const d = pointToSegmentDist(logicalX, logicalY, w.x1, w.y1, w.x2, w.y2);
+        if (d < minDistG) {
+            minDistG = d;
+            clickedGeometryGroupId = w.groupId;
+        }
+    }
+
     let clickedIndex = -1;
-    let minDist = 3.0;
+    let minDistB = 3.0;
     for (let i = 0; i < simulation.bacteria.length; i++) {
         const b = simulation.bacteria[i];
         if (!b.alive && !b.disintegrating) continue;
         const dx = b.x - logicalX;
         const dy = b.y - logicalY;
         const dist = Math.sqrt(dx*dx + dy*dy);
-        if (dist < minDist) {
-            minDist = dist;
+        if (dist < minDistB) {
+            minDistB = dist;
             clickedIndex = i;
         }
     }
     
-    if (clickedIndex !== -1) {
+    if (clickedIndex !== -1 && minDistB <= minDistG) {
         selectedBacteria = simulation.bacteria[clickedIndex];
+        selectedGeometry = null;
         document.getElementById('inspector-panel').style.display = 'flex';
         updateUI();
+        if (!isRunning) { simulation.render(ctx); renderWalls(ctx); }
+    } else if (clickedGeometryGroupId !== null) {
+        selectedGeometry = clickedGeometryGroupId;
+        selectedBacteria = null;
+        document.getElementById('inspector-panel').style.display = 'none';
+        updateUI();
+        if (!isRunning) { simulation.render(ctx); renderWalls(ctx); }
+    } else {
+        selectedBacteria = null;
+        selectedGeometry = null;
+        document.getElementById('inspector-panel').style.display = 'none';
+        updateUI();
+        if (!isRunning) { simulation.render(ctx); renderWalls(ctx); }
     }
 }
 
 function handlePopulateTool(logicalX, logicalY, e) {
+    historyMgr.saveState();
     if (e.ctrlKey) {
         // Delete nearest bacteria
         let clickedIndex = -1;
@@ -2016,6 +2361,7 @@ function applyBrush(logicalX, logicalY, erasing) {
 
 function handleWallTool(logicalX, logicalY, e) {
     if (e.ctrlKey) {
+        historyMgr.saveState();
         // Delete nearest wall (and its whole group)
         let foundGroupId = null;
         let bestIdx = -1;
@@ -2096,22 +2442,23 @@ function renderWalls(ctx) {
     ctx.lineCap = 'round';
     
     for (const wall of containmentWalls) {
+        const isSelected = selectedGeometry === wall.groupId;
         // Glow
-        ctx.strokeStyle = 'rgba(255, 80, 80, 0.25)';
+        ctx.strokeStyle = isSelected ? 'rgba(50, 150, 255, 0.4)' : 'rgba(255, 80, 80, 0.25)';
         ctx.lineWidth = 7;
         ctx.beginPath();
         ctx.moveTo(wall.x1 * scaleX, wall.y1 * scaleY);
         ctx.lineTo(wall.x2 * scaleX, wall.y2 * scaleY);
         ctx.stroke();
         // Core
-        ctx.strokeStyle = 'rgba(255, 100, 100, 0.8)';
+        ctx.strokeStyle = isSelected ? 'rgba(50, 200, 255, 0.9)' : 'rgba(255, 100, 100, 0.8)';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(wall.x1 * scaleX, wall.y1 * scaleY);
         ctx.lineTo(wall.x2 * scaleX, wall.y2 * scaleY);
         ctx.stroke();
         // Endpoints
-        ctx.fillStyle = 'rgba(255, 120, 120, 0.9)';
+        ctx.fillStyle = isSelected ? 'rgba(50, 200, 255, 0.9)' : 'rgba(255, 120, 120, 0.9)';
         ctx.beginPath();
         ctx.arc(wall.x1 * scaleX, wall.y1 * scaleY, 3, 0, Math.PI*2);
         ctx.fill();
@@ -2119,12 +2466,44 @@ function renderWalls(ctx) {
         ctx.arc(wall.x2 * scaleX, wall.y2 * scaleY, 3, 0, Math.PI*2);
         ctx.fill();
     }
+
+    // Draw selection handles
+    if (selectedGeometry && currentTool === 'select') {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const w of containmentWalls) {
+            if (w.groupId === selectedGeometry) {
+                minX = Math.min(minX, w.x1, w.x2);
+                minY = Math.min(minY, w.y1, w.y2);
+                maxX = Math.max(maxX, w.x1, w.x2);
+                maxY = Math.max(maxY, w.y1, w.y2);
+            }
+        }
+        if (minX !== Infinity) {
+            // box
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.strokeRect(minX * scaleX, minY * scaleY, (maxX - minX) * scaleX, (maxY - minY) * scaleY);
+            ctx.setLineDash([]);
+            // handles
+            const handles = getGeometryHandles(minX, minY, maxX, maxY);
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 1;
+            for (const h of handles) {
+                ctx.fillRect(h.x * scaleX - 3, h.y * scaleY - 3, 6, 6);
+                ctx.strokeRect(h.x * scaleX - 3, h.y * scaleY - 3, 6, 6);
+            }
+        }
+    }
+
     ctx.restore();
 }
 
 // Glucose rain (moved from old button)
 document.getElementById('btn-drop-glucose').addEventListener('click', () => {
     if (simulation && simulation.env) {
+        historyMgr.saveState();
         simulation.env.addRandomGlucose(5, 2.0);
         simulation.render(ctx);
         renderWalls(ctx);
@@ -2138,6 +2517,7 @@ inputSpeed.addEventListener('input', (e) => {
 });
 
 btnRegenGlucose.addEventListener('click', () => {
+    historyMgr.saveState();
     simulation.env.generateFood();
     simulation.totalInitialGlucose = simulation.env.totalGlucose();
     simulation.saveToStorage();
@@ -2187,6 +2567,9 @@ btnReset.addEventListener('click', () => {
         simulation.init();
     }
     
+    selectedGeometry = null;
+    historyMgr.clear();
+    
     simulation.render(ctx);
     if (typeof renderWalls === 'function') renderWalls(ctx);
     updateUI();
@@ -2212,6 +2595,9 @@ if (btnNewExp) {
         containmentWalls = [];
         
         CONFIG.START_POPULATION = parseInt(inputPop.value) || 10;
+        
+        selectedGeometry = null;
+        historyMgr.clear();
         
         simulation = new Simulation();
         simulation.init();
