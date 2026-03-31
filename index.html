@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Simulación Bión Simplex</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Faker/3.1.0/faker.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
@@ -16,10 +17,136 @@
                 <h1 class="title">Bión Simplex</h1>
                 <p class="subtitle">Ecosistema Artificial</p>
             
+            <!-- Panel de Herramientas -->
+            <div class="settings-panel tools-panel">
+                <div class="tools-panel-header">
+                    <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase; display: flex; align-items: center; gap: 0.4rem; margin: 0;">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                        Herramientas
+                    </h3>
+                </div>
+                <div class="tools-row">
+                    <!-- Seleccionar -->
+                    <button class="tool-btn active" id="tool-select" title="Seleccionar (S)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="M13 13l6 6"/></svg>
+                    </button>
+                    <!-- Poblar -->
+                    <button class="tool-btn" id="tool-populate" title="Poblar (P)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"/><path d="M12 8v13"/><path d="M6.5 16l5.5-3 5.5 3"/></svg>
+                    </button>
+                    <!-- Alimento -->
+                    <button class="tool-btn" id="tool-food" title="Alimento (A)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg>
+                    </button>
+                    <!-- Contención -->
+                    <button class="tool-btn" id="tool-wall" title="Contención (W)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="21" x2="21" y2="3"/><line x1="1" y1="17" x2="7" y2="17"/><line x1="17" y1="1" x2="17" y2="7"/></svg>
+                    </button>
+                    <div class="tool-separator"></div>
+                    <!-- Lluvia de Glucosa -->
+                    <button class="tool-btn tool-action" id="btn-drop-glucose" title="Lluvia de Glucosa (G)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                    </button>
+                </div>
+                <!-- Sub-panel: Poblar options -->
+                <div class="tool-options" id="tool-populate-options" style="display: none;">
+                    <div class="tool-option-row">
+                        <label>Cantidad por click:</label>
+                        <div class="num-select">
+                            <button class="num-select-btn" id="populate-count-dec">−</button>
+                            <span class="num-select-val" id="populate-count-val">1</span>
+                            <button class="num-select-btn" id="populate-count-inc">+</button>
+                        </div>
+                    </div>
+                    <p class="tool-hint">Click = colocar · Ctrl+Click = eliminar</p>
+                </div>
+                <!-- Sub-panel: Alimento options -->
+                <div class="tool-options" id="tool-food-options" style="display: none;">
+                    <div class="tool-option-row">
+                        <label>Brocha:</label>
+                        <span class="control-val" id="brush-size-val">5</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-brush-size" min="1" max="30" step="1" value="5">
+                    </div>
+                    <div class="tool-option-row">
+                        <label>Dureza:</label>
+                        <span class="control-val" id="brush-hardness-val">50%</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-brush-hardness" min="0" max="100" step="5" value="50">
+                    </div>
+                    <p class="tool-hint">Click = colocar · Ctrl+Click = borrar<br>Alt+Click-Der. arrastrar: ↔ tamaño, ↕ dureza</p>
+                </div>
+                <!-- Sub-panel: Contención options -->
+                <div class="tool-options" id="tool-wall-options" style="display: none;">
+                    <div class="shape-selector" style="display: flex; gap: 0.3rem; margin-bottom: 0.6rem;">
+                        <button class="shape-btn active" data-shape="line" title="Línea">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="21" x2="21" y2="3"/></svg>
+                        </button>
+                        <button class="shape-btn" data-shape="rect" title="Rectángulo">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
+                        </button>
+                        <button class="shape-btn" data-shape="circle" title="Círculo">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/></svg>
+                        </button>
+                        <button class="shape-btn" data-shape="triangle" title="Triángulo">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 20 2 20"/></svg>
+                        </button>
+                    </div>
+                    <p class="tool-hint">Click-sostener para dibujar.<br>Mantén <kbd>Shift</kbd> para figura regular.<br>Ctrl+Click sobre muro = eliminar.</p>
+                </div>
+            </div>
+
+            <!-- Panel de Simulador y Vista -->
+            <div class="settings-panel">
+                <div id="sim-panel-toggle" class="panel-toggle" style="cursor: pointer; user-select: none; margin-bottom: 0.5rem;">
+                    <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase; display: flex; align-items: center; gap: 0.4rem; margin: 0;">
+                        <span id="sim-panel-icon">▾</span> Simulador y Vista
+                    </h3>
+                </div>
+                <div id="sim-panel-content" style="display: flex; flex-direction: column; gap: 1rem; margin-top: 0.5rem;">
+                
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-speed">Vel. Simulación</label>
+                        <span id="speed-val" class="control-val">1.0x</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-speed" min="0.1" max="10" step="0.1" value="1.0">
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-bacteria-size">Tamaño Visual</label>
+                        <span id="bacteria-size-val" class="control-val">1.0</span>
+                    </div>
+                    <div class="range-container">
+                        <input type="range" id="input-bacteria-size" min="0.3" max="3.0" step="0.1" value="1.0">
+                    </div>
+                </div>
+
+                <div class="setting-card">
+                    <div class="setting-card-header">
+                        <label for="input-clan-color">Color por Clan</label>
+                        <label class="switch">
+                            <input type="checkbox" id="input-clan-color">
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+                </div>
+            </div>
+
             <!-- Configuración del Entorno y Genética -->
             <div class="settings-panel">
-                <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase;">Entorno y Genética</h3>
-                <p style="font-size:0.7rem; color:var(--text-secondary); margin-bottom: 5px;">Poblar a mano: Click en el mapa</p>
+                <div id="env-panel-toggle" class="panel-toggle" style="cursor: pointer; user-select: none; margin-bottom: 0.5rem;">
+                    <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase; display: flex; align-items: center; gap: 0.4rem; margin: 0;">
+                        <span id="env-panel-icon">▾</span> Entorno y Genética
+                    </h3>
+                </div>
+                <div id="env-panel-content" style="display: flex; flex-direction: column; gap: 1rem; margin-top: 0.5rem;">
 
                 <div class="setting-card">
                     <div class="setting-card-header">
@@ -60,54 +187,12 @@
                 </div>
 
                 <button id="btn-regen-glucose" class="btn secondary" style="width: 100%;">Alternar Semilla de Glucosa</button>
-            </div>
-
-            <!-- Panel de Simulador y Vista -->
-            <div class="settings-panel">
-                <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase;">Simulador y Vista</h3>
-                
-                <div class="setting-card">
-                    <div class="setting-card-header">
-                        <label for="input-speed">Vel. Simulación</label>
-                        <span id="speed-val" class="control-val">1.0x</span>
-                    </div>
-                    <div class="range-container">
-                        <input type="range" id="input-speed" min="0.1" max="10" step="0.1" value="1.0">
-                    </div>
                 </div>
-
-                <div class="setting-card">
-                    <div class="setting-card-header">
-                        <label for="input-bacteria-size">Tamaño Visual</label>
-                        <span id="bacteria-size-val" class="control-val">1.0</span>
-                    </div>
-                    <div class="range-container">
-                        <input type="range" id="input-bacteria-size" min="0.3" max="3.0" step="0.1" value="1.0">
-                    </div>
-                </div>
-
-                <div class="setting-card">
-                    <div class="setting-card-header">
-                        <label for="input-clan-color">Color por Clan</label>
-                        <label class="switch">
-                            <input type="checkbox" id="input-clan-color">
-                            <span class="slider round"></span>
-                        </label>
-                    </div>
-                </div>
-            </div>
-
-            <div class="controls">
-                <button id="btn-start" class="btn primary">Iniciar</button>
-                <button id="btn-stop" class="btn warning">Detener</button>
-                <button id="btn-reset" class="btn danger">Reiniciar</button>
-                <button id="btn-drop-glucose" class="btn success" style="margin-top: 10px; background-color: #10b981;">Lluvia de Glucosa</button>
-                <button id="btn-dashboard" class="btn primary" style="margin-top: 10px; background-color: #8b5cf6;">Ver Estadísticas</button>
             </div>
 
             <!-- Panel de Genes Desplegable -->
             <div class="settings-panel gene-panel">
-                <div class="gene-panel-header" id="gene-panel-toggle">
+                <div class="gene-panel-header panel-toggle" id="gene-panel-toggle">
                     <h3 style="font-size: 0.8rem; color: var(--accent-color); text-transform: uppercase; cursor: pointer; display: flex; align-items: center; gap: 0.4rem; margin: 0;">
                         <span id="gene-panel-icon">▸</span> Genoma (10 Sistemas)
                     </h3>
@@ -128,11 +213,16 @@
 
         <aside class="sidebar right-sidebar" id="family-sidebar">
             <button id="btn-toggle-right" class="sidebar-toggle right-sidebar-toggle" title="Ocultar/Mostrar panel">❯</button>
-            <div class="sidebar-content">
-                <h2 class="title" style="font-size: 1.5rem; margin-bottom: 0;">Familias</h2>
-                <p class="subtitle" style="font-size: 0.75rem;">Población actual</p>
-                <div id="family-list-container" style="display: flex; flex-direction: column; gap: 8px; margin-top: 1rem;">
+            <div class="sidebar-content" style="padding-bottom: 0px; display: flex; flex-direction: column; overflow-y: hidden;">
+                <div style="flex-shrink: 0;">
+                    <h2 class="title" style="font-size: 1.5rem; margin-bottom: 0;">Familias</h2>
+                    <p class="subtitle" style="font-size: 0.75rem;">Población actual</p>
+                </div>
+                <div id="family-list-container" style="display: flex; flex-direction: column; gap: 8px; margin-top: 1rem; flex: 1; overflow-y: auto; padding-right: 4px;">
                     <!-- Llenado dinámicamente -->
+                </div>
+                <div style="flex-shrink: 0; padding: 1.2rem 0; margin-top: auto; border-top: 1px solid rgba(255, 255, 255, 0.08); background: transparent;">
+                    <button id="btn-dashboard" class="btn primary" style="width: 100%; background-color: #8b5cf6; padding: 0.8rem;">Ver Estadísticas</button>
                 </div>
             </div>
         </aside>
@@ -166,7 +256,21 @@
         </aside>
     </div>
 
-        <footer class="status-bar">
+        <footer class="status-bar" style="position: relative;">
+            <!-- Controles de Reproducción -->
+            <div class="playback-controls" style="position: absolute; left: 1.5rem; display: flex; gap: 0.6rem; align-items: center;">
+                <button id="btn-play-pause" class="icon-btn monochrome" title="Iniciar / Pausar">
+                    <svg id="icon-play" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="currentColor" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                    <svg id="icon-pause" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="currentColor" stroke-linecap="round" stroke-linejoin="round" style="display: none;"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+                </button>
+                <button id="btn-reset" class="icon-btn monochrome" title="Restaurar a Condiciones Iniciales">
+                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg>
+                </button>
+                <button id="btn-new-exp" class="icon-btn monochrome" title="Nuevo Experimento">
+                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
+                </button>
+            </div>
+
             <div class="stat-box">
                 <span class="stat-label">Población Total:</span>
                 <span class="stat-value" id="stat-population">0</span>
@@ -207,6 +311,7 @@
                 <button class="tab-btn" data-tab="generations">Generaciones</button>
                 <button class="tab-btn" data-tab="scatter">Relaciones</button>
                 <button class="tab-btn" data-tab="mutations">Mutaciones</button>
+                <button class="tab-btn" data-tab="genomes">Genomas</button>
                 <button class="tab-btn" data-tab="success">Éxito Vital</button>
                 <button class="tab-btn" data-tab="records">Récords</button>
             </div>
@@ -305,6 +410,32 @@
                 </div>
                 <div class="chart-container" style="height: 650px; position: relative; width: 100%;">
                     <div id="chart-mutations" style="width: 100%; height: 100%;"></div>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-genomes">
+                <div class="filter-controls mutation-controls">
+                    <!-- Clan Selector Dropdown -->
+                    <div class="gene-selector-wrapper" id="genome-clan-wrapper">
+                        <button class="gene-selector-btn" id="genome-clan-btn">
+                            <span class="gene-selector-icon" id="genome-clan-icon">🦠</span>
+                            <span class="gene-selector-label" id="genome-clan-label">Seleccionar Clan</span>
+                            <span class="gene-selector-arrow">▾</span>
+                        </button>
+                        <div class="gene-selector-dropdown" id="genome-clan-dropdown">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- Axis Segmented Control -->
+                    <div class="segment-control" id="genome-axis-control">
+                        <button class="segment-btn active" data-axis="epoch">Por Época</button>
+                        <button class="segment-btn" data-axis="generation">Por Generación</button>
+                        <div class="segment-highlight"></div>
+                    </div>
+                </div>
+                <div class="chart-container" style="height: 650px; position: relative; width: 100%;">
+                    <div id="chart-genomes" style="width: 100%; height: 100%;"></div>
                 </div>
             </div>
 

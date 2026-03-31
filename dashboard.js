@@ -7,7 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tabBtns = document.querySelectorAll('.tab-btn');
     const tabContents = document.querySelectorAll('.tab-content');
 
-    let timelineChart, scatterChart, generationsChart, mutationsChart, successChart;
+    let timelineChart, scatterChart, generationsChart, mutationsChart, genomesChart, successChart;
 
     const COLORS = [
         '#ef4444', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316',
@@ -20,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let familyColorMap = {};
     let familySortedNames = [];
     let hiddenFamilies = new Set();
+    let hiddenGenes = new Set();
 
     function buildFamilyColorMap() {
         familyColorMap = {};
@@ -76,11 +77,73 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function buildGeneInfoHTML() {
+        if (typeof GENE_DEFS === 'undefined') return '';
+        const geneKeys = Object.keys(GENE_DEFS);
+        let html = '<div class="family-info-bar">';
+        let i = 0;
+        for (const key of geneKeys) {
+            const gene = GENE_DEFS[key];
+            const color = COLORS[i % COLORS.length];
+            const isActive = !hiddenGenes.has(key);
+            html += `<div class="gene-chip ${isActive ? 'active' : ''}" data-gene="${key}" style="border-left: 3px solid ${color};">
+                <span class="gene-badge" style="background: ${color}; color: #000;">${i+1}</span>
+                <strong style="color: ${color}; white-space: nowrap;">${gene.label}</strong>
+            </div>`;
+            i++;
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function attachGeneChipListeners(container) {
+        const chips = container.querySelectorAll('.gene-chip');
+        const geneKeys = Object.keys(GENE_DEFS);
+        chips.forEach(chip => {
+            let clickTimeout = null;
+            chip.addEventListener('click', () => {
+                const name = chip.dataset.gene;
+                if (clickTimeout) {
+                    clearTimeout(clickTimeout);
+                    clickTimeout = null;
+                    
+                    const allOthersHidden = (geneKeys.length - 1 === hiddenGenes.size) && !hiddenGenes.has(name);
+                    
+                    if (allOthersHidden) {
+                        hiddenGenes.clear();
+                    } else {
+                        geneKeys.forEach(f => {
+                            if (f !== name) hiddenGenes.add(f);
+                        });
+                        hiddenGenes.delete(name);
+                    }
+                    updateAllChartsVisibility();
+                } else {
+                    clickTimeout = setTimeout(() => {
+                        clickTimeout = null;
+                        if (hiddenGenes.has(name)) {
+                            hiddenGenes.delete(name);
+                        } else {
+                            hiddenGenes.add(name);
+                        }
+                        updateAllChartsVisibility();
+                    }, 250);
+                }
+            });
+        });
+    }
+
     function updateAllChartsVisibility() {
         // Actualizar visualmente todos los chips en todas las pestañas
         document.querySelectorAll('.family-chip').forEach(c => {
             const fname = c.dataset.family;
             if (hiddenFamilies.has(fname)) c.classList.remove('active');
+            else c.classList.add('active');
+        });
+        
+        document.querySelectorAll('.gene-chip').forEach(c => {
+            const gname = c.dataset.gene;
+            if (hiddenGenes.has(gname)) c.classList.remove('active');
             else c.classList.add('active');
         });
         
@@ -95,6 +158,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
         });
+        
+        if (genomesChart) {
+            Object.values(GENE_DEFS).forEach(gene => {
+                genomesChart.dispatchAction({
+                    type: hiddenGenes.has(gene.key) ? 'legendUnSelect' : 'legendSelect',
+                    name: gene.label
+                });
+            });
+        }
     }
 
     function buildFamilyInfoHTML() {
@@ -135,6 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (scatterChart) scatterChart.dispose();
         if (generationsChart) generationsChart.dispose();
         if (mutationsChart) mutationsChart.dispose();
+        if (genomesChart) genomesChart.dispose();
         if (successChart) successChart.dispose();
     });
 
@@ -153,6 +226,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     'generations': generationsChart,
                     'scatter': scatterChart,
                     'mutations': mutationsChart,
+                    'genomes': genomesChart,
                     'success': successChart
                 };
                 if (map[btn.dataset.tab]) map[btn.dataset.tab].resize();
@@ -218,6 +292,70 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // Genome Tab Controls
+    const genomeClanBtn = document.getElementById('genome-clan-btn');
+    const genomeClanDropdown = document.getElementById('genome-clan-dropdown');
+    const genomeClanLabel = document.getElementById('genome-clan-label');
+    let selectedGenomeClan = null;
+
+    genomeClanBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = genomeClanDropdown.classList.contains('open');
+        genomeClanDropdown.classList.toggle('open');
+        genomeClanBtn.classList.toggle('open');
+        
+        // Popule list if not already
+        if (!isOpen) {
+            genomeClanDropdown.innerHTML = '';
+            familySortedNames.forEach(name => {
+                const opt = document.createElement('div');
+                opt.className = `gene-option ${selectedGenomeClan === name ? 'selected' : ''}`;
+                opt.dataset.clan = name;
+                opt.innerHTML = `
+                    <span class="gene-opt-num" style="background: ${familyColorMap[name]}; color: #000; border: none;">Fam</span>
+                    <span class="gene-opt-name">${name}</span>
+                    <span class="gene-opt-check">✓</span>
+                `;
+                opt.addEventListener('click', () => {
+                    selectedGenomeClan = name;
+                    genomeClanLabel.innerHTML = `<span style="color: ${familyColorMap[name]}">Fam. ${name}</span>`;
+                    document.querySelectorAll('#genome-clan-dropdown .gene-option').forEach(o => o.classList.remove('selected'));
+                    opt.classList.add('selected');
+                    genomeClanDropdown.classList.remove('open');
+                    genomeClanBtn.classList.remove('open');
+                    renderGenomes();
+                });
+                genomeClanDropdown.appendChild(opt);
+            });
+        }
+    });
+
+    document.addEventListener('click', () => {
+        genomeClanDropdown.classList.remove('open');
+        genomeClanBtn.classList.remove('open');
+    });
+
+    genomeClanDropdown.addEventListener('click', (e) => {
+        e.stopPropagation();
+    });
+
+    let selectedGenomeAxis = 'epoch';
+    const genomeSegmentHighlight = document.querySelector('#genome-axis-control .segment-highlight');
+
+    document.querySelectorAll('#genome-axis-control .segment-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectedGenomeAxis = btn.dataset.axis;
+            document.querySelectorAll('#genome-axis-control .segment-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            if (selectedGenomeAxis === 'generation') {
+                genomeSegmentHighlight.classList.add('right');
+            } else {
+                genomeSegmentHighlight.classList.remove('right');
+            }
+            renderGenomes();
+        });
+    });
+
     document.querySelectorAll('input[name="success-type"]').forEach(radio => {
         radio.addEventListener('change', () => {
             renderSuccessRate();
@@ -231,10 +369,18 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderDashboard() {
         if (!simulation) return;
         
+        // Auto-select first clan for genomes if null
+        if (!selectedGenomeClan && familySortedNames.length > 0) {
+            selectedGenomeClan = familySortedNames[0];
+            const lbl = document.getElementById('genome-clan-label');
+            if(lbl) lbl.innerHTML = `<span style="color: ${familyColorMap[selectedGenomeClan]}">Fam. ${selectedGenomeClan}</span>`;
+        }
+
         renderTimeline();
         renderGenerations();
         renderScatterCharts();
         renderMutations();
+        renderGenomes();
         renderSuccessRate();
         renderRecords();
     }
@@ -733,6 +879,251 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function renderGenomes() {
+        if (genomesChart) genomesChart.dispose();
+        
+        const container = document.getElementById('tab-genomes');
+        let infoDiv = container.querySelector('.family-info-bar');
+        if (infoDiv) infoDiv.remove();
+        
+        const filterControls = container.querySelector('.filter-controls');
+        filterControls.insertAdjacentHTML('afterend', buildGeneInfoHTML());
+        attachGeneChipListeners(container);
+
+        const clan = selectedGenomeClan;
+        const axis = selectedGenomeAxis;
+        const hist = simulation.history;
+
+        if (!clan || !hist || hist.epochs.length === 0) return;
+
+        const series = [];
+        let chartLabels = [];
+        let xAxisLabel = 'Épocas';
+        const geneKeys = Object.keys(GENE_DEFS);
+
+        // Funciones auxiliares para retro-cálculo y backfill
+        const getFounderVal = (key) => {
+            if (!simulation.founderStats || !simulation.founderStats[clan]) return null;
+            const f = simulation.founderStats[clan];
+            if (f.genes && f.genes[key] !== undefined) return f.genes[key];
+            if (key === 'maxAge') return f.maxAge;
+            if (key === 'creatureSpeed') return f.speed;
+            return null;
+        };
+
+        if (axis === 'epoch') {
+            xAxisLabel = 'Épocas';
+            chartLabels = hist.epochs;
+
+            for (let i = 0; i < geneKeys.length; i++) {
+                const key = geneKeys[i];
+                const def = GENE_DEFS[key];
+                const color = COLORS[i % COLORS.length];
+                let dataMap = null;
+                
+                if (hist.clanGenes && hist.clanGenes[key]) {
+                    dataMap = hist.clanGenes[key];
+                } else if (key === 'maxAge' && hist.clanMaxAge) {
+                    dataMap = hist.clanMaxAge;
+                } else if (key === 'creatureSpeed' && hist.clanSpeed) {
+                    dataMap = hist.clanSpeed;
+                }
+
+                if (dataMap && dataMap[clan]) {
+                    const rawData = dataMap[clan];
+                    // Backfill de valores fundacionales (solo ceros/nulls iniciales)
+                    const fVal = getFounderVal(key);
+                    const firstValidIdx = rawData.findIndex(v => v !== null && v !== undefined);
+                    
+                    let yData = [];
+                    for (let j = 0; j < chartLabels.length; j++) {
+                        if ((firstValidIdx === -1 || j < firstValidIdx) && fVal !== null) {
+                            yData.push(fVal); // Relleno fundacional desde época 0
+                        } else {
+                            yData.push(rawData[j]); // Datos reales o muerte (null)
+                        }
+                    }
+
+                    const baseY = 11 - (i + 1); // Gene 1 -> Y=10, Gene 10 -> Y=1
+                    const normalizedData = yData.map(val => {
+                        if (val === null || val === undefined) return null;
+                        let perc = (val - def.min) / (def.max - def.min);
+                        perc = Math.max(0, Math.min(1, perc)); // Clamping seguro
+                        return baseY + (perc * 0.8); // 80% de amplitud para que no pise al gen de arriba
+                    });
+
+                    series.push({
+                        name: def.label,
+                        type: 'line',
+                        data: normalizedData,
+                        itemStyle: { color: color, width: 2 },
+                        smooth: true,
+                        symbol: 'none',
+                        connectNulls: true
+                    });
+                }
+            }
+        } else {
+            xAxisLabel = 'Generaciones';
+            const allIndividuals = [...simulation.deadRecords, ...simulation.bacteria];
+            let maxGen = 1;
+
+            const genMap = {}; 
+            for (const key of geneKeys) genMap[key] = {};
+
+            for (const b of allIndividuals) {
+                if (b.baseLastName !== clan) continue;
+                
+                const gen = b.generation || 1;
+                if (gen > maxGen) maxGen = gen;
+
+                for (const key of geneKeys) {
+                    if (!genMap[key][gen]) genMap[key][gen] = { sum: 0, count: 0 };
+                    
+                    let val = null;
+                    if (b.genes && b.genes[key] !== undefined) {
+                        val = b.genes[key];
+                    } else if (key === 'maxAge') {
+                        val = b.maxAgeParams !== undefined ? b.maxAgeParams : b.maxAge;
+                    } else if (key === 'creatureSpeed') {
+                        val = b.creatureSpeedParams !== undefined ? b.creatureSpeedParams : b.speed;
+                    }
+                    
+                    if (val !== null && val !== undefined) {
+                        genMap[key][gen].sum += val;
+                        genMap[key][gen].count++;
+                    }
+                }
+            }
+
+            chartLabels = Array.from({length: maxGen}, (_, i) => i + 1);
+
+            for (let i = 0; i < geneKeys.length; i++) {
+                const key = geneKeys[i];
+                const def = GENE_DEFS[key];
+                const color = COLORS[i % COLORS.length];
+                const data = [];
+                const fVal = getFounderVal(key);
+
+                // Determinar el primer índice válido (generación)
+                let firstValidG = -1;
+                for (let g = 1; g <= maxGen; g++) {
+                    if (genMap[key][g] && genMap[key][g].count > 0) {
+                        firstValidG = g; break;
+                    }
+                }
+
+                for (let g = 1; g <= maxGen; g++) {
+                    let rawVal = null;
+                    if (genMap[key][g] && genMap[key][g].count > 0) {
+                        rawVal = genMap[key][g].sum / genMap[key][g].count;
+                    } else if ((firstValidG === -1 || g < firstValidG) && fVal !== null) {
+                        rawVal = fVal; // Relleno fundacional
+                    }
+
+                    if (rawVal !== null) {
+                        const baseY = 11 - (i + 1);
+                        let perc = (rawVal - def.min) / (def.max - def.min);
+                        perc = Math.max(0, Math.min(1, perc));
+                        data.push(baseY + (perc * 0.8));
+                    } else {
+                        data.push(null);
+                    }
+                }
+
+                series.push({
+                    name: def.label,
+                    type: 'line',
+                    data: data,
+                    itemStyle: { color: color, width: 2 },
+                    smooth: true,
+                    symbol: 'none',
+                    connectNulls: true
+                });
+            }
+        }
+
+        // Crear mapa de etiquetas para el eje Y
+        const yLabels = {};
+        for(let i=0; i<geneKeys.length; i++) {
+            yLabels[11 - (i+1)] = GENE_DEFS[geneKeys[i]].label;
+        }
+
+        genomesChart = echarts.init(document.getElementById('chart-genomes'));
+        genomesChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { 
+                trigger: 'axis',
+                formatter: function (params) {
+                    let text = `Expresión Genética (Fam. ${clan})<br/>`;
+                    if (axis === 'epoch') text += `Época ${params[0].name}<br/>`;
+                    else text += `Generación ${params[0].name}<br/>`;
+
+                    params.forEach(p => {
+                        const dKey = geneKeys.find(k => GENE_DEFS[k].label === p.seriesName);
+                        if(!dKey) return;
+                        const def = GENE_DEFS[dKey];
+                        const index = geneKeys.indexOf(dKey);
+                        const baseY = 11 - (index + 1);
+                        
+                        // Retrocálculo del valor real original
+                        const perc = (p.value - baseY) / 0.8;
+                        const realVal = perc * (def.max - def.min) + def.min;
+                        
+                        text += `${p.marker} ${p.seriesName}: <b>${realVal.toFixed(2)}${def.unit}</b><br/>`;
+                    });
+                    return text;
+                }
+            },
+            legend: { show: false },
+            toolbox: {
+                feature: {
+                    dataZoom: { yAxisIndex: 'none', title: { zoom: 'Zoom-Area', back: 'Restaurar' } },
+                    restore: { title: 'Restaurar' }
+                },
+                iconStyle: { borderColor: '#94a3b8' }
+            },
+            dataZoom: [
+                { type: 'inside', xAxisIndex: 0 },
+                { type: 'inside', yAxisIndex: 0 } // Descomentar zoom Y si es necesario
+            ],
+            grid: { left: '3%', right: '4%', bottom: '5%', containLabel: true },
+            xAxis: {
+                type: 'category',
+                boundaryGap: false,
+                data: chartLabels,
+                name: xAxisLabel,
+                nameLocation: 'middle',
+                nameGap: 25,
+                axisLabel: { color: '#94a3b8' }
+            },
+            yAxis: {
+                type: 'value',
+                min: 0,
+                max: 11,
+                interval: 1,
+                splitLine: { 
+                    lineStyle: { color: 'rgba(255,255,255,0.05)' } 
+                },
+                axisLabel: { 
+                    color: '#94a3b8',
+                    formatter: function(val) {
+                        // val es el entero 1 al 10
+                        if (yLabels[val]) {
+                            // Calcula el verdadero índice 1-10 (1 es Boca que está en val=10)
+                            const realNumber = 11 - val; 
+                            return `${realNumber}. ${yLabels[val]}`;
+                        }
+                        return '';
+                    }
+                }
+            },
+            series: series
+        });
+        
+        updateAllChartsVisibility();
+    }
+
     function renderSuccessRate() {
         if (successChart) successChart.dispose();
 
@@ -985,6 +1376,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (generationsChart) generationsChart.resize();
         if (scatterChart) scatterChart.resize();
         if (mutationsChart) mutationsChart.resize();
+        if (genomesChart) genomesChart.resize();
         if (successChart) successChart.resize();
     });
 

@@ -53,7 +53,7 @@ const GENE_DEFS = {
     digestCapacity:    { key: 'DIGEST_CAPACITY',    label: 'Bolsa Digestiva (proceso/tick)', min: 0.05, max: 1.0,  step: 0.05, unit: '' },
     energyFactor:      { key: 'ENERGY_FACTOR',      label: 'Cámara de Energía (ATP/glu)',    min: 0.5,  max: 5.0,  step: 0.1, unit: '' },
     distributionTubes: { key: 'DISTRIBUTION_TUBES', label: 'Tubos de Distribución',          min: 0.3,  max: 2.0,  step: 0.1, unit: 'x' },
-    creatureSpeed:     { key: 'CREATURE_SPEED',     label: 'Músculo Contráctil (mov.)',      min: 0.1,  max: 3.0,  step: 0.1, unit: '' },
+    creatureSpeed:     { key: 'CREATURE_SPEED',     label: 'Músculo Contráctil (mov.)',      min: 0.1,  max: 1.5,  step: 0.1, unit: '' },
     sensorRange:       { key: 'SENSOR_RANGE',       label: 'Sensor Químico (olfato)',        min: 1,    max: 10,   step: 1, unit: '' },
     decisionCapacity:  { key: 'DECISION_CAPACITY',  label: 'Centro de Decisión (rumbo)',     min: 0.1,  max: 1.0,  step: 0.05, unit: '' },
     maxAge:            { key: 'MAX_AGE',            label: 'Pared Corporal (vida)',          min: 500,  max: 3000, step: 50, unit: '' },
@@ -583,8 +583,25 @@ class BionSimplex {
             // Techo natural de velocidad: límite físico del medio
             speed = Math.min(speed, CONFIG.MAX_EFFECTIVE_SPEED);
             
-            this.x += this.direccion_actual.dx * speed;
-            this.y += this.direccion_actual.dy * speed;
+            const newX = this.x + this.direccion_actual.dx * speed;
+            const newY = this.y + this.direccion_actual.dy * speed;
+            
+            // Wall collision check
+            if (typeof checkWallCollision === 'function') {
+                const collision = checkWallCollision(this.x, this.y, newX, newY);
+                if (collision.blocked) {
+                    // Reflect direction off wall normal
+                    const dot = this.direccion_actual.dx * collision.nx + this.direccion_actual.dy * collision.ny;
+                    this.direccion_actual.dx -= 2 * dot * collision.nx;
+                    this.direccion_actual.dy -= 2 * dot * collision.ny;
+                    // Stay at current position (don't cross wall)
+                    this.energia -= CONFIG.COSTO_MOVIMIENTO;
+                    return;
+                }
+            }
+            
+            this.x = newX;
+            this.y = newY;
             this.distanceCovered += speed;
             this.energia -= CONFIG.COSTO_MOVIMIENTO;
 
@@ -753,7 +770,7 @@ class Simulation {
         
         // Spawn inicial
         for (let i = 0; i < CONFIG.START_POPULATION; i++) {
-            const predefinedName = i < PREDEFINED_CLANS.length ? PREDEFINED_CLANS[i].name : null;
+            const predefinedName = getNextPredefinedClanName(this);
             const b = new BionSimplex(
                 Math.random() * CONFIG.GRID_W,
                 Math.random() * CONFIG.GRID_H,
@@ -808,6 +825,12 @@ class Simulation {
         } else if (this.epoch > 0 && this.extinctionEpoch === null) {
             this.extinctionEpoch = this.epoch;
             this.trackStats(); // Track final state
+            
+            // Pausar automáticamente al extinguirse
+            if (typeof isRunning !== 'undefined' && isRunning) {
+                const btn = document.getElementById('btn-play-pause');
+                if (btn) btn.click();
+            }
         }
     }
 
@@ -972,7 +995,7 @@ class Simulation {
     }
     
     // Para persistencia en local storage necesitamos serializar Float32Array
-    saveToStorage() {
+    saveToStorage(prefix = 'bion_state') {
         const state = {
             maxGen: this.maxGeneration,
             totalInitial: this.totalInitialGlucose,
@@ -995,7 +1018,7 @@ class Simulation {
             deadRecs: this.deadRecords,
             founders: this.founderStats
         };
-        localStorage.setItem('bion_state_data', JSON.stringify(state));
+        localStorage.setItem(`${prefix}_data`, JSON.stringify(state));
 
         // Encode Float32Array to base64
         const binary = new Uint8Array(this.env.grid.buffer);
@@ -1005,13 +1028,19 @@ class Simulation {
             const chunk = Array.from(binary.subarray(i, i+1000));
             binaryString += String.fromCharCode(...chunk);
         }
-        localStorage.setItem('bion_state_grid', btoa(binaryString));
+        localStorage.setItem(`${prefix}_grid`, btoa(binaryString));
+
+        if (prefix === 'bion_state' && this.epoch === 0) {
+            localStorage.setItem('bion_initial_state_data', JSON.stringify(state));
+            localStorage.setItem('bion_initial_state_grid', btoa(binaryString));
+            localStorage.setItem('bion_initial_walls', JSON.stringify(typeof containmentWalls !== 'undefined' ? containmentWalls : []));
+        }
     }
 
-    loadFromStorage() {
+    loadFromStorage(prefix = 'bion_state') {
         try {
-            const stateStr = localStorage.getItem('bion_state_data');
-            const gridStr = localStorage.getItem('bion_state_grid');
+            const stateStr = localStorage.getItem(`${prefix}_data`);
+            const gridStr = localStorage.getItem(`${prefix}_grid`);
             if (stateStr && gridStr) {
                 const state = JSON.parse(stateStr);
                 this.maxGeneration = state.maxGen || 1;
@@ -1100,6 +1129,15 @@ class Simulation {
     }
 }
 
+function getNextPredefinedClanName(sim) {
+    const activeNames = new Set(sim.bacteria.map(b => b.baseLastName));
+    for (const clan of PREDEFINED_CLANS) {
+        if (!activeNames.has(clan.name)) {
+            return clan.name;
+        }
+    }
+    return null;
+}
 
 let selectedBacteria = null;
 
@@ -1260,6 +1298,7 @@ function loop(timestamp) {
     }
     
     simulation.render(ctx);
+    if (typeof renderWalls === 'function') renderWalls(ctx);
     
     // UI Update (throttle)
     if(timestamp - lastSaveTime > 1000) {
@@ -1270,6 +1309,42 @@ function loop(timestamp) {
 
     animationFrameId = requestAnimationFrame(loop);
 }
+
+// ========================================
+// === HERRAMIENTAS (TOOLS SYSTEM) ===
+// ========================================
+let currentTool = 'select'; // 'select' | 'populate' | 'food' | 'wall'
+let currentWallShape = 'line'; // 'line' | 'rect' | 'circle' | 'triangle'
+let populateCount = 1;
+let brushSize = 5;       // logical units
+let brushHardness = 50;  // 0-100
+let containmentWalls = []; // [{x1,y1,x2,y2}, ...]
+let wallDrawing = null;   // {x1,y1} while drawing
+let brushAdjusting = false;
+let brushAdjustStartX = 0;
+let brushAdjustStartY = 0;
+let brushAdjustStartSize = 0;
+let brushAdjustStartHardness = 0;
+let isFoodPainting = false;
+
+// Brush preview element
+const brushPreview = document.createElement('div');
+brushPreview.className = 'brush-preview';
+brushPreview.style.display = 'none';
+const brushPreviewInner = document.createElement('div');
+brushPreviewInner.className = 'brush-preview-inner';
+brushPreview.appendChild(brushPreviewInner);
+document.body.appendChild(brushPreview);
+
+// Canvas container ref
+const canvasContainer = canvas.parentElement;
+
+// Load initial walls if parsing fails
+let initialWallsLoaded = false;
+try {
+    const w = localStorage.getItem('bion_initial_walls');
+    if (w) containmentWalls = JSON.parse(w);
+} catch(e) {}
 
 // Inicialización general
 
@@ -1283,12 +1358,13 @@ if (!simulation.loadFromStorage()) {
 } else {
     // Renderear el estado guardado al iniciar
     simulation.render(ctx);
+    if (typeof renderWalls === 'function') renderWalls(ctx);
     updateUI();
 }
 
-const btnStart = document.getElementById('btn-start');
-const btnStop = document.getElementById('btn-stop');
+const btnPlayPause = document.getElementById('btn-play-pause');
 const btnReset = document.getElementById('btn-reset');
+const btnNewExp = document.getElementById('btn-new-exp');
 const inputPop = document.getElementById('input-pop');
 const inputSpeed = document.getElementById('input-speed');
 const speedVal = document.getElementById('speed-val');
@@ -1346,6 +1422,7 @@ inputClanColor.addEventListener('change', (e) => {
     CLAN_COLOR_MODE = e.target.checked;
     if (!isRunning) {
         simulation.render(ctx);
+        if (typeof renderWalls === 'function') renderWalls(ctx);
     }
 });
 
@@ -1359,7 +1436,7 @@ btnToggleLeft.addEventListener('click', () => {
     btnToggleLeft.textContent = isCollapsed ? '\u276F' : '\u276E';
     setTimeout(() => {
         resizeCanvas();
-        if (!isRunning) simulation.render(ctx);
+        if (!isRunning) { simulation.render(ctx); if (typeof renderWalls === 'function') renderWalls(ctx); }
     }, 350);
 });
 
@@ -1372,7 +1449,7 @@ btnToggleRight.addEventListener('click', () => {
     btnToggleRight.textContent = isCollapsed ? '\u276E' : '\u276F';
     setTimeout(() => {
         resizeCanvas();
-        if (!isRunning) simulation.render(ctx);
+        if (!isRunning) { simulation.render(ctx); if (typeof renderWalls === 'function') renderWalls(ctx); }
     }, 350);
 });
 
@@ -1387,6 +1464,7 @@ inputBacteriaSize.addEventListener('input', (e) => {
     bacteriaSizeVal.innerText = CONFIG.BACTERIA_SIZE.toFixed(1);
     if (!isRunning) {
         simulation.render(ctx);
+        if (typeof renderWalls === 'function') renderWalls(ctx);
     }
 });
 
@@ -1397,6 +1475,7 @@ inputGlucoseAmt.addEventListener('input', (e) => {
         simulation.env.generateFood();
         simulation.totalInitialGlucose = simulation.env.totalGlucose();
         simulation.render(ctx);
+        if (typeof renderWalls === 'function') renderWalls(ctx);
         updateUI();
         simulation.saveToStorage();
     }
@@ -1408,8 +1487,7 @@ inputPop.addEventListener('input', (e) => {
     
     if (!isRunning) {
         while (simulation.bacteria.length < target) {
-            const len = simulation.bacteria.length;
-            const predefinedName = len < PREDEFINED_CLANS.length ? PREDEFINED_CLANS[len].name : null;
+            const predefinedName = getNextPredefinedClanName(simulation);
             const b = new BionSimplex(
                 Math.random() * CONFIG.GRID_W,
                 Math.random() * CONFIG.GRID_H,
@@ -1434,12 +1512,22 @@ inputPop.addEventListener('input', (e) => {
         }
 
         simulation.render(ctx);
+        if (typeof renderWalls === 'function') renderWalls(ctx);
         updateUI();
         simulation.saveToStorage();
     }
 });
 
 function toggleModifiers(disabled) {
+    if (btnPlayPause) {
+        const iconPlay = document.getElementById('icon-play');
+        const iconPause = document.getElementById('icon-pause');
+        if (iconPlay) iconPlay.style.display = disabled ? 'none' : 'block';
+        if (iconPause) iconPause.style.display = disabled ? 'block' : 'none';
+        
+        if (disabled) btnPlayPause.classList.add('playing');
+        else btnPlayPause.classList.remove('playing');
+    }
     document.getElementById('input-pop').disabled = disabled;
     document.getElementById('input-glucose-amt').disabled = disabled;
     document.getElementById('btn-regen-glucose').disabled = disabled;
@@ -1452,7 +1540,7 @@ function toggleModifiers(disabled) {
 document.getElementById('btn-close-inspector').addEventListener('click', () => {
     document.getElementById('inspector-panel').style.display = 'none';
     selectedBacteria = null;
-    simulation.render(ctx); // Elimina el aro selector en pausa
+    simulation.render(ctx); if (typeof renderWalls === 'function') renderWalls(ctx); // Elimina el aro selector en pausa
 });
 
 document.getElementById('btn-mark-inspector').addEventListener('click', () => {
@@ -1471,25 +1559,349 @@ document.getElementById('btn-mark-inspector').addEventListener('click', () => {
     }
     updateUI();
     simulation.render(ctx);
+    if (typeof renderWalls === 'function') renderWalls(ctx);
     simulation.saveToStorage();
 });
 
-// Poblar o Eliminar a mano / Seleccionar
+// Tool functions
+
+function setActiveTool(tool) {
+    currentTool = tool;
+    // Update button states
+    document.querySelectorAll('.tool-btn:not(.tool-action)').forEach(btn => btn.classList.remove('active'));
+    const btnMap = { select: 'tool-select', populate: 'tool-populate', food: 'tool-food', wall: 'tool-wall' };
+    const activeBtn = document.getElementById(btnMap[tool]);
+    if (activeBtn) activeBtn.classList.add('active');
+    
+    // Show/hide options
+    document.getElementById('tool-populate-options').style.display = tool === 'populate' ? 'flex' : 'none';
+    document.getElementById('tool-food-options').style.display = tool === 'food' ? 'flex' : 'none';
+    document.getElementById('tool-wall-options').style.display = tool === 'wall' ? 'flex' : 'none';
+    
+    // Cursor class
+    canvasContainer.className = 'canvas-container tool-' + tool;
+    
+    // Brush preview
+    brushPreview.style.display = tool === 'food' ? 'block' : 'none';
+}
+
+// Shape tool buttons
+document.querySelectorAll('.shape-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+        document.querySelectorAll('.shape-btn').forEach(b => b.classList.remove('active'));
+        e.currentTarget.classList.add('active');
+        currentWallShape = e.currentTarget.getAttribute('data-shape');
+    });
+});
+
+// Tool button clicks
+document.getElementById('tool-select').addEventListener('click', () => setActiveTool('select'));
+document.getElementById('tool-populate').addEventListener('click', () => setActiveTool('populate'));
+document.getElementById('tool-food').addEventListener('click', () => setActiveTool('food'));
+document.getElementById('tool-wall').addEventListener('click', () => setActiveTool('wall'));
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    switch(e.key.toLowerCase()) {
+        case 's': setActiveTool('select'); break;
+        case 'p': setActiveTool('populate'); break;
+        case 'a': setActiveTool('food'); break;
+        case 'w': setActiveTool('wall'); break;
+        case 'g': document.getElementById('btn-drop-glucose').click(); break;
+    }
+});
+
+// Populate count num-select
+document.getElementById('populate-count-dec').addEventListener('click', () => {
+    populateCount = Math.max(1, populateCount - 1);
+    document.getElementById('populate-count-val').textContent = populateCount;
+});
+document.getElementById('populate-count-inc').addEventListener('click', () => {
+    populateCount = Math.min(50, populateCount + 1);
+    document.getElementById('populate-count-val').textContent = populateCount;
+});
+
+// Brush size / hardness sliders
+const inputBrushSize = document.getElementById('input-brush-size');
+const brushSizeValEl = document.getElementById('brush-size-val');
+const inputBrushHardness = document.getElementById('input-brush-hardness');
+const brushHardnessValEl = document.getElementById('brush-hardness-val');
+
+inputBrushSize.addEventListener('input', (e) => {
+    brushSize = parseInt(e.target.value);
+    brushSizeValEl.textContent = brushSize;
+});
+inputBrushHardness.addEventListener('input', (e) => {
+    brushHardness = parseInt(e.target.value);
+    brushHardnessValEl.textContent = brushHardness + '%';
+});
+
+function updateBrushPreview(clientX, clientY) {
+    if (currentTool !== 'food') return;
+    const scaleX = VW / CONFIG.GRID_W;
+    const pixelSize = brushSize * scaleX * 2;
+    brushPreview.style.width = pixelSize + 'px';
+    brushPreview.style.height = pixelSize + 'px';
+    brushPreview.style.left = (clientX - pixelSize / 2) + 'px';
+    brushPreview.style.top = (clientY - pixelSize / 2) + 'px';
+    // Hardness inner circle (shows the hard core)
+    const hardPct = brushHardness;
+    brushPreviewInner.style.width = hardPct + '%';
+    brushPreviewInner.style.height = hardPct + '%';
+}
+
+// Track mouse over canvas for brush preview
+canvas.addEventListener('mousemove', (e) => {
+    updateBrushPreview(e.clientX, e.clientY);
+    
+    // Brush adjustment with Alt+RMB
+    if (brushAdjusting) {
+        const dx = e.clientX - brushAdjustStartX;
+        const dy = e.clientY - brushAdjustStartY;
+        brushSize = Math.max(1, Math.min(30, Math.round(brushAdjustStartSize + dx * 0.15)));
+        brushHardness = Math.max(0, Math.min(100, Math.round(brushAdjustStartHardness - dy * 0.5)));
+        inputBrushSize.value = brushSize;
+        brushSizeValEl.textContent = brushSize;
+        inputBrushHardness.value = brushHardness;
+        brushHardnessValEl.textContent = brushHardness + '%';
+        updateBrushPreview(e.clientX, e.clientY);
+        return;
+    }
+    
+        // Wall preview while drawing
+    if (currentTool === 'wall' && wallDrawing) {
+        if (!isRunning) {
+            simulation.render(ctx);
+            renderWalls(ctx);
+        }
+        const rectC = canvas.getBoundingClientRect();
+        const scaleX = VW / CONFIG.GRID_W;
+        const scaleY = VH / CONFIG.GRID_H;
+        let startX = wallDrawing.x1 * scaleX;
+        let startY = wallDrawing.y1 * scaleY;
+        let endX = (e.clientX - rectC.left) / rectC.width * VW;
+        let endY = (e.clientY - rectC.top) / rectC.height * VH;
+        
+        ctx.beginPath();
+        let sWidth = endX - startX;
+        let sHeight = endY - startY;
+
+        if (e.shiftKey) { // Regular shapes
+            if (currentWallShape === 'rect') {
+                const maxDim = Math.max(Math.abs(sWidth), Math.abs(sHeight));
+                sWidth = Math.sign(sWidth) * maxDim;
+                sHeight = Math.sign(sHeight) * maxDim;
+                endX = startX + sWidth;
+                endY = startY + sHeight;
+            } else if (currentWallShape === 'triangle') {
+                const maxDim = Math.max(Math.abs(sWidth), Math.abs(sHeight));
+                sWidth = Math.sign(sWidth) * maxDim;
+                sHeight = Math.sign(sHeight) * Math.abs(sWidth) * (Math.sqrt(3) / 2);
+                endX = startX + sWidth;
+                endY = startY + sHeight;
+            } else if (currentWallShape === 'line') {
+                if (Math.abs(sWidth) > Math.abs(sHeight)) endY = startY;
+                else endX = startX;
+            }
+        }
+
+        if (currentWallShape === 'rect') {
+            ctx.rect(startX, startY, sWidth, sHeight);
+        } else if (currentWallShape === 'circle') {
+            let radius = Math.sqrt(sWidth*sWidth + sHeight*sHeight);
+            ctx.arc(startX, startY, radius, 0, Math.PI * 2);
+        } else if (currentWallShape === 'triangle') {
+            ctx.moveTo(startX + sWidth / 2, startY);
+            ctx.lineTo(endX, endY);
+            ctx.lineTo(startX, endY);
+            ctx.closePath();
+        } else { // line
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(endX, endY);
+        }
+
+        ctx.strokeStyle = 'rgba(255, 100, 100, 0.5)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        
+        return; // skip food painting if drawing wall
+    }
+    
+    // Food painting while held
+    if (isFoodPainting && currentTool === 'food') {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = VW / CONFIG.GRID_W;
+        const scaleY = VH / CONFIG.GRID_H;
+        const logicalX = ((e.clientX - rect.left) / rect.width * VW) / scaleX;
+        const logicalY = ((e.clientY - rect.top) / rect.height * VH) / scaleY;
+        const isErasing = e.ctrlKey;
+        applyBrush(logicalX, logicalY, isErasing);
+        brushPreview.classList.toggle('erasing', isErasing);
+        if (!isRunning) {
+            simulation.render(ctx);
+            renderWalls(ctx);
+            updateUI();
+        }
+    }
+});
+
+canvas.addEventListener('mouseenter', () => {
+    if (currentTool === 'food') brushPreview.style.display = 'block';
+});
+canvas.addEventListener('mouseleave', () => {
+    brushPreview.style.display = 'none';
+});
+
+// Alt+Right-click for brush adjustment
+canvas.addEventListener('contextmenu', (e) => {
+    if (currentTool === 'food' && e.altKey) {
+        e.preventDefault();
+    }
+});
+
 canvas.addEventListener('mousedown', (e) => {
+    // Alt+RMB brush adjustment
+    if (currentTool === 'food' && e.button === 2 && e.altKey) {
+        e.preventDefault();
+        brushAdjusting = true;
+        brushAdjustStartX = e.clientX;
+        brushAdjustStartY = e.clientY;
+        brushAdjustStartSize = brushSize;
+        brushAdjustStartHardness = brushHardness;
+        return;
+    }
+    
+    if (e.button !== 0) return; // Only left click for tools
+    
     const rect = canvas.getBoundingClientRect();
     const clientX = e.clientX - rect.left;
     const clientY = e.clientY - rect.top;
     const scaleX = VW / CONFIG.GRID_W;
     const scaleY = VH / CONFIG.GRID_H;
     
-    let logicalX = clientX / scaleX;
-    let logicalY = clientY / scaleY;
-
+    let logicalX = (clientX / rect.width * VW) / scaleX;
+    let logicalY = (clientY / rect.height * VH) / scaleY;
     logicalX = Math.max(0, Math.min(CONFIG.GRID_W - 1, logicalX));
     logicalY = Math.max(0, Math.min(CONFIG.GRID_H - 1, logicalY));
 
+    switch (currentTool) {
+        case 'select':
+            handleSelectTool(logicalX, logicalY, e);
+            break;
+        case 'populate':
+            handlePopulateTool(logicalX, logicalY, e);
+            break;
+        case 'food':
+            isFoodPainting = true;
+            brushPreview.classList.toggle('erasing', e.ctrlKey);
+            applyBrush(logicalX, logicalY, e.ctrlKey);
+            if (!isRunning) {
+                simulation.render(ctx);
+                renderWalls(ctx);
+                updateUI();
+            }
+            break;
+        case 'wall':
+            handleWallTool(logicalX, logicalY, e);
+            break;
+    }
+});
+
+window.addEventListener('mouseup', (e) => {
+    if (brushAdjusting) {
+        brushAdjusting = false;
+        return;
+    }
+    if (isFoodPainting) {
+        isFoodPainting = false;
+        if (currentTool === 'food') {
+            brushPreview.classList.remove('erasing');
+            simulation.saveToStorage();
+        }
+    }
+    // Complete wall drawing
+    if (currentTool === 'wall' && wallDrawing && e.button === 0) {
+        const rectC = canvas.getBoundingClientRect();
+        const scaleX = VW / CONFIG.GRID_W;
+        const scaleY = VH / CONFIG.GRID_H;
+        let endX = ((e.clientX - rectC.left) / rectC.width * VW) / scaleX;
+        let endY = ((e.clientY - rectC.top) / rectC.height * VH) / scaleY;
+        let startX = wallDrawing.x1;
+        let startY = wallDrawing.y1;
+
+        let w = endX - startX;
+        let h = endY - startY;
+
+        if (e.shiftKey) { // Regular shapes
+            if (currentWallShape === 'rect') {
+                const maxDim = Math.max(Math.abs(w), Math.abs(h));
+                w = Math.sign(w) * maxDim;
+                h = Math.sign(h) * maxDim;
+                endX = startX + w;
+                endY = startY + h;
+            } else if (currentWallShape === 'triangle') {
+                const maxDim = Math.max(Math.abs(w), Math.abs(h));
+                w = Math.sign(w) * maxDim;
+                h = Math.sign(h) * Math.abs(w) * (Math.sqrt(3) / 2);
+                endX = startX + w;
+                endY = startY + h;
+            } else if (currentWallShape === 'line') {
+                if (Math.abs(w) > Math.abs(h)) endY = startY;
+                else endX = startX;
+            }
+        }
+
+        const clampX = v => Math.max(0, Math.min(CONFIG.GRID_W - 1, v));
+        const clampY = v => Math.max(0, Math.min(CONFIG.GRID_H - 1, v));
+        const groupId = Date.now() + Math.random();
+
+        const addSeg = (x1, y1, x2, y2) => {
+            containmentWalls.push({ x1: clampX(x1), y1: clampY(y1), x2: clampX(x2), y2: clampY(y2), groupId });
+        };
+
+        const dist = Math.sqrt((endX-startX)**2 + (endY-startY)**2);
+        if (dist > 1) { // Minimum length
+            if (currentWallShape === 'rect') {
+                addSeg(startX, startY, endX, startY);
+                addSeg(endX, startY, endX, endY);
+                addSeg(endX, endY, startX, endY);
+                addSeg(startX, endY, startX, startY);
+            } else if (currentWallShape === 'triangle') {
+                addSeg(startX + w/2, startY, endX, endY);
+                addSeg(endX, endY, startX, endY);
+                addSeg(startX, endY, startX + w/2, startY);
+            } else if (currentWallShape === 'circle') {
+                const segs = 24;
+                const r = dist;
+                let prevX = startX + r, prevY = startY;
+                for (let i = 1; i <= segs; i++) {
+                    const angle = (i / segs) * Math.PI * 2;
+                    const cx = startX + Math.cos(angle) * r;
+                    const cy = startY + Math.sin(angle) * r;
+                    addSeg(prevX, prevY, cx, cy);
+                    prevX = cx; prevY = cy;
+                }
+            } else { // line
+                addSeg(startX, startY, endX, endY);
+            }
+
+            if (!isRunning) {
+                simulation.render(ctx);
+                renderWalls(ctx);
+            }
+        }
+        wallDrawing = null;
+    }
+});
+
+// === TOOL HANDLERS ===
+function handleSelectTool(logicalX, logicalY, e) {
+    // Find nearest bacteria
     let clickedIndex = -1;
-    let minDist = 3.0; // Distancia lógica
+    let minDist = 3.0;
     for (let i = 0; i < simulation.bacteria.length; i++) {
         const b = simulation.bacteria[i];
         if (!b.alive && !b.disintegrating) continue;
@@ -1501,44 +1913,224 @@ canvas.addEventListener('mousedown', (e) => {
             clickedIndex = i;
         }
     }
+    
+    if (clickedIndex !== -1) {
+        selectedBacteria = simulation.bacteria[clickedIndex];
+        document.getElementById('inspector-panel').style.display = 'flex';
+        updateUI();
+    }
+}
 
-    if (!isRunning) {
+function handlePopulateTool(logicalX, logicalY, e) {
+    if (e.ctrlKey) {
+        // Delete nearest bacteria
+        let clickedIndex = -1;
+        let minDist = 3.0;
+        for (let i = 0; i < simulation.bacteria.length; i++) {
+            const b = simulation.bacteria[i];
+            if (!b.alive && !b.disintegrating) continue;
+            const dx = b.x - logicalX;
+            const dy = b.y - logicalY;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist < minDist) {
+                minDist = dist;
+                clickedIndex = i;
+            }
+        }
         if (clickedIndex !== -1) {
             simulation.bacteria.splice(clickedIndex, 1);
-        } else {
-            const len = simulation.bacteria.length;
-            const predefinedName = len < PREDEFINED_CLANS.length ? PREDEFINED_CLANS[len].name : null;
-            const b = new BionSimplex(logicalX, logicalY, simulation.env, 1, null, null, predefinedName);
+        }
+    } else {
+        // Place bacteria
+        for (let n = 0; n < populateCount; n++) {
+            const offsetX = populateCount > 1 ? (Math.random() - 0.5) * 3 : 0;
+            const offsetY = populateCount > 1 ? (Math.random() - 0.5) * 3 : 0;
+            const px = Math.max(0, Math.min(CONFIG.GRID_W - 1, logicalX + offsetX));
+            const py = Math.max(0, Math.min(CONFIG.GRID_H - 1, logicalY + offsetY));
+            const predefinedName = getNextPredefinedClanName(simulation);
+            const b = new BionSimplex(px, py, simulation.env, 1, null, null, predefinedName);
             simulation.bacteria.push(b);
         }
-        
-        // Reconstruimos founderStats para reflejar todos los presentes en esta fase de pre-simulación (incluso los agregados/borrados a mano)
-        simulation.founderStats = {};
-        for (const b of simulation.bacteria) {
-            simulation.founderStats[b.baseLastName] = {
-                speed: b.creatureSpeedParams,
-                birthZone: b.birthZoneScore,
-                maxAge: b.maxAgeParams,
-                genes: { ...b.genes }
-            };
-        }
+    }
+    
+    // Update founder stats
+    simulation.founderStats = {};
+    for (const b of simulation.bacteria) {
+        simulation.founderStats[b.baseLastName] = {
+            speed: b.creatureSpeedParams,
+            birthZone: b.birthZoneScore,
+            maxAge: b.maxAgeParams,
+            genes: { ...b.genes }
+        };
+    }
+    CONFIG.START_POPULATION = simulation.bacteria.length;
+    inputPop.value = CONFIG.START_POPULATION;
+    simulation.render(ctx);
+    renderWalls(ctx);
+    updateUI();
+    simulation.saveToStorage();
+}
 
-        CONFIG.START_POPULATION = simulation.bacteria.length;
-        inputPop.value = CONFIG.START_POPULATION;
-        
-        simulation.render(ctx);
-        updateUI();
-        simulation.saveToStorage();
-    } else {
-        if (clickedIndex !== -1) {
-            selectedBacteria = simulation.bacteria[clickedIndex];
-            document.getElementById('inspector-panel').style.display = 'flex';
-            updateUI();
+function applyBrush(logicalX, logicalY, erasing) {
+    const radius = brushSize;
+    const hardness = brushHardness / 100;
+    const intensity = erasing ? 0 : 2.0;
+    
+    const startX = Math.max(0, Math.floor(logicalX - radius));
+    const endX = Math.min(CONFIG.GRID_W - 1, Math.ceil(logicalX + radius));
+    const startY = Math.max(0, Math.floor(logicalY - radius));
+    const endY = Math.min(CONFIG.GRID_H - 1, Math.ceil(logicalY + radius));
+    
+    for (let y = startY; y <= endY; y++) {
+        for (let x = startX; x <= endX; x++) {
+            const dx = x - logicalX;
+            const dy = y - logicalY;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist <= radius) {
+                const normalDist = dist / radius; // 0 at center, 1 at edge
+                // Hardness: at 100% the brush is solid, at 0% it's a soft gradient
+                let falloff;
+                if (hardness >= 0.99) {
+                    falloff = 1.0;
+                } else {
+                    // Sigmoid-like falloff controlled by hardness
+                    const edge = hardness;
+                    if (normalDist <= edge) {
+                        falloff = 1.0;
+                    } else {
+                        falloff = 1.0 - ((normalDist - edge) / (1.0 - edge));
+                        falloff = Math.max(0, falloff * falloff); // Quadratic fade
+                    }
+                }
+                
+                const idx = y * CONFIG.GRID_W + x;
+                if (erasing) {
+                    simulation.env.grid[idx] = Math.max(0, simulation.env.grid[idx] - 0.5 * falloff);
+                } else {
+                    simulation.env.grid[idx] += intensity * falloff * 0.3;
+                }
+            }
         }
     }
+}
+
+function handleWallTool(logicalX, logicalY, e) {
+    if (e.ctrlKey) {
+        // Delete nearest wall (and its whole group)
+        let foundGroupId = null;
+        let bestIdx = -1;
+        let bestDist = 2.0; // threshold in logical units
+        for (let i = 0; i < containmentWalls.length; i++) {
+            const w = containmentWalls[i];
+            const d = pointToSegmentDist(logicalX, logicalY, w.x1, w.y1, w.x2, w.y2);
+            if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+                foundGroupId = w.groupId;
+            }
+        }
+        if (bestIdx !== -1) {
+            if (foundGroupId !== undefined && foundGroupId !== null) {
+                containmentWalls = containmentWalls.filter(w => w.groupId !== foundGroupId);
+            } else {
+                containmentWalls.splice(bestIdx, 1);
+            }
+            if (!isRunning) {
+                simulation.render(ctx);
+                renderWalls(ctx);
+            }
+        }
+    } else {
+        // Start drawing wall
+        wallDrawing = { x1: logicalX, y1: logicalY };
+    }
+}
+
+// === WALL COLLISION UTILITIES ===
+function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx*dx + dy*dy;
+    if (lenSq === 0) return Math.sqrt((px-x1)**2 + (py-y1)**2);
+    let t = ((px-x1)*dx + (py-y1)*dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    const projX = x1 + t*dx;
+    const projY = y1 + t*dy;
+    return Math.sqrt((px-projX)**2 + (py-projY)**2);
+}
+
+function segmentsIntersect(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2) {
+    const d1x = ax2 - ax1, d1y = ay2 - ay1;
+    const d2x = bx2 - bx1, d2y = by2 - by1;
+    const cross = d1x * d2y - d1y * d2x;
+    if (Math.abs(cross) < 1e-10) return false;
+    const t = ((bx1 - ax1) * d2y - (by1 - ay1) * d2x) / cross;
+    const u = ((bx1 - ax1) * d1y - (by1 - ay1) * d1x) / cross;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+// Check wall collision and deflect
+function checkWallCollision(oldX, oldY, newX, newY) {
+    for (const wall of containmentWalls) {
+        if (segmentsIntersect(oldX, oldY, newX, newY, wall.x1, wall.y1, wall.x2, wall.y2)) {
+            // Reflect: compute wall normal
+            const wx = wall.x2 - wall.x1;
+            const wy = wall.y2 - wall.y1;
+            const wLen = Math.sqrt(wx*wx + wy*wy);
+            const nx = -wy / wLen;
+            const ny = wx / wLen;
+            return { blocked: true, nx, ny };
+        }
+    }
+    return { blocked: false };
+}
+
+// Render walls on canvas
+function renderWalls(ctx) {
+    if (containmentWalls.length === 0) return;
+    const scaleX = VW / CONFIG.GRID_W;
+    const scaleY = VH / CONFIG.GRID_H;
+    
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    
+    for (const wall of containmentWalls) {
+        // Glow
+        ctx.strokeStyle = 'rgba(255, 80, 80, 0.25)';
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(wall.x1 * scaleX, wall.y1 * scaleY);
+        ctx.lineTo(wall.x2 * scaleX, wall.y2 * scaleY);
+        ctx.stroke();
+        // Core
+        ctx.strokeStyle = 'rgba(255, 100, 100, 0.8)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(wall.x1 * scaleX, wall.y1 * scaleY);
+        ctx.lineTo(wall.x2 * scaleX, wall.y2 * scaleY);
+        ctx.stroke();
+        // Endpoints
+        ctx.fillStyle = 'rgba(255, 120, 120, 0.9)';
+        ctx.beginPath();
+        ctx.arc(wall.x1 * scaleX, wall.y1 * scaleY, 3, 0, Math.PI*2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(wall.x2 * scaleX, wall.y2 * scaleY, 3, 0, Math.PI*2);
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+// Glucose rain (moved from old button)
+document.getElementById('btn-drop-glucose').addEventListener('click', () => {
+    if (simulation && simulation.env) {
+        simulation.env.addRandomGlucose(5, 2.0);
+        simulation.render(ctx);
+        renderWalls(ctx);
+        if(!isRunning) updateUI();
+    }
 });
-
-
 
 inputSpeed.addEventListener('input', (e) => {
     simulationSpeed = parseFloat(e.target.value);
@@ -1550,32 +2142,23 @@ btnRegenGlucose.addEventListener('click', () => {
     simulation.totalInitialGlucose = simulation.env.totalGlucose();
     simulation.saveToStorage();
     simulation.render(ctx);
+    renderWalls(ctx);
     updateUI();
 });
 
-document.getElementById('btn-drop-glucose').addEventListener('click', () => {
-    if (simulation && simulation.env) {
-        simulation.env.addRandomGlucose(5, 2.0); // 5 focos medianos pero el doble de densos
-        simulation.render(ctx);
-        if(!isRunning) updateUI();
-    }
-});
-
-btnStart.addEventListener('click', () => {
+btnPlayPause.addEventListener('click', () => {
     if (!isRunning) {
         isRunning = true;
         toggleModifiers(true);
         lastSaveTime = performance.now();
         loop(performance.now());
+    } else {
+        isRunning = false;
+        toggleModifiers(false);
+        if (animationFrameId) cancelAnimationFrame(animationFrameId);
+        simulation.saveToStorage();
+        updateUI();
     }
-});
-
-btnStop.addEventListener('click', () => {
-    isRunning = false;
-    toggleModifiers(false);
-    if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    simulation.saveToStorage();
-    updateUI();
 });
 
 btnReset.addEventListener('click', () => {
@@ -1584,17 +2167,60 @@ btnReset.addEventListener('click', () => {
     selectedBacteria = null;
     document.getElementById('inspector-panel').style.display = 'none';
     if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    localStorage.removeItem('bion_state_data');
-    localStorage.removeItem('bion_state_grid');
     
-    CONFIG.START_POPULATION = parseInt(inputPop.value) || 10;
+    if (localStorage.getItem('bion_initial_state_data')) {
+        simulation = new Simulation();
+        simulation.loadFromStorage('bion_initial_state');
+        
+        const wallsStr = localStorage.getItem('bion_initial_walls');
+        if (wallsStr) {
+            try { containmentWalls = JSON.parse(wallsStr); } catch(e) { containmentWalls = []; }
+        } else {
+            containmentWalls = [];
+        }
+    } else {
+        localStorage.removeItem('bion_state_data');
+        localStorage.removeItem('bion_state_grid');
+        containmentWalls = [];
+        CONFIG.START_POPULATION = parseInt(inputPop.value) || 10;
+        simulation = new Simulation();
+        simulation.init();
+    }
     
-    simulation = new Simulation();
-    simulation.init();
     simulation.render(ctx);
+    if (typeof renderWalls === 'function') renderWalls(ctx);
     updateUI();
-    simulation.saveToStorage();
+    simulation.saveToStorage('bion_state');
 });
+
+if (btnNewExp) {
+    btnNewExp.addEventListener('click', () => {
+        if (!confirm('¿Estás seguro de iniciar un nuevo experimento? Se perderán los datos actuales y la simulación se reiniciará por completo.')) {
+            return;
+        }
+        isRunning = false;
+        toggleModifiers(false);
+        selectedBacteria = null;
+        document.getElementById('inspector-panel').style.display = 'none';
+        if (animationFrameId) cancelAnimationFrame(animationFrameId);
+        
+        localStorage.removeItem('bion_state_data');
+        localStorage.removeItem('bion_state_grid');
+        localStorage.removeItem('bion_initial_state_data');
+        localStorage.removeItem('bion_initial_state_grid');
+        localStorage.removeItem('bion_initial_walls');
+        containmentWalls = [];
+        
+        CONFIG.START_POPULATION = parseInt(inputPop.value) || 10;
+        
+        simulation = new Simulation();
+        simulation.init();
+        simulation.render(ctx);
+        if (typeof renderWalls === 'function') renderWalls(ctx);
+        updateUI();
+        simulation.saveToStorage('bion_state');
+    });
+}
 
 // === GENE PANEL INITIALIZATION ===
 (function initGenePanel() {
@@ -1650,3 +2276,32 @@ if (genePanelToggle) {
         }
     });
 }
+
+// Env panel toggle (collapsible)
+const envPanelToggle = document.getElementById('env-panel-toggle');
+if (envPanelToggle) {
+    envPanelToggle.addEventListener('click', () => {
+        const content = document.getElementById('env-panel-content');
+        const icon = document.getElementById('env-panel-icon');
+        if (content) {
+            const isHidden = content.style.display === 'none';
+            content.style.display = isHidden ? 'flex' : 'none';
+            if (icon) icon.textContent = isHidden ? '▾' : '▸';
+        }
+    });
+}
+
+// Sim panel toggle (collapsible)
+const simPanelToggle = document.getElementById('sim-panel-toggle');
+if (simPanelToggle) {
+    simPanelToggle.addEventListener('click', () => {
+        const content = document.getElementById('sim-panel-content');
+        const icon = document.getElementById('sim-panel-icon');
+        if (content) {
+            const isHidden = content.style.display === 'none';
+            content.style.display = isHidden ? 'flex' : 'none';
+            if (icon) icon.textContent = isHidden ? '▾' : '▸';
+        }
+    });
+}
+
